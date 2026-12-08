@@ -1,0 +1,41 @@
+---
+// Lábléc: elérhetőségek és copyright.
+import { LINKS, SITE } from '../consts';
+
+const year = new Date().getFullYear();
+---
+
+<footer class="site-footer">
+  <div class="container inner">
+    <div class="links">
+      <a class="link-underline" href={LINKS.github} target="_blank" rel="noopener">GitHub</a>
+      {LINKS.linkedin && <a class="link-underline" href={LINKS.linkedin} target="_blank" rel="noopener">LinkedIn</a>}
+      <a class="link-underline" href={LINKS.email}>E-mail</a>
+    </div>
+    <p class="copy">© {year} {SITE.name} · Astro + Cloudflare</p>
+  </div>
+</footer>
+
+<style>
+  .site-footer {
+    margin-top: 4rem;
+    background: var(--bg-bar);
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+  .inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-block: 1.5rem;
+  }
+  .links {
+    display: flex;
+    gap: 1.25rem;
+  }
+  .copy {
+    margin: 0;
+  }
+</style>

@@ -1,0 +1,29 @@
+---
+// Dinamikus útvonal: EGY sablonból készül el MINDEN fejezet oldala.
+// A build során az Astro meghívja a getStaticPaths()-t, és minden
+// visszaadott elemhez legyárt egy HTML oldalt: /konyv/01-a-place-worth-keeping stb.
+import { render } from 'astro:content';
+import ChapterLayout from '../../layouts/ChapterLayout.astro';
+import { getChapters } from '../../lib/konyv';
+
+export async function getStaticPaths() {
+  const chapters = await getChapters();
+
+  return chapters.map((chapter, i) => ({
+    params: { slug: chapter.id }, // ebből lesz az URL vége
+    props: {
+      chapter,
+      prev: chapters[i - 1], // az első fejezetnél undefined → nincs "előző" gomb
+      next: chapters[i + 1], // az utolsónál undefined → nincs "következő" gomb
+    },
+  }));
+}
+
+const { chapter, prev, next } = Astro.props;
+// A Markdown szövegből HTML lesz; a <Content /> komponens jeleníti meg
+const { Content } = await render(chapter);
+---
+
+<ChapterLayout chapter={chapter} prev={prev} next={next}>
+  <Content />
+</ChapterLayout>

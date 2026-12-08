@@ -1,0 +1,126 @@
+---
+// Fejezetolvasó keret: folyamatjelző, cím, kényelmesen olvasható szöveg, lapozó.
+// A BaseLayout-ba csomagoljuk, így a fejléc és a lábléc is megmarad.
+import BaseLayout from './BaseLayout.astro';
+import ChapterNav from '../components/ChapterNav.astro';
+import { BOOK } from '../consts';
+import { formatDate, readingTime, type Chapter } from '../lib/konyv';
+
+interface Props {
+  chapter: Chapter;
+  prev?: Chapter;
+  next?: Chapter;
+}
+
+const { chapter, prev, next } = Astro.props;
+const { title, number, date, royalroad } = chapter.data;
+const minutes = readingTime(chapter.body);
+---
+
+<BaseLayout title={`${number}. ${title} – ${BOOK.title}`} description={`${BOOK.title}, ${number}. fejezet: ${title}`}>
+  <!-- Olvasási folyamatjelző a lap tetején -->
+  <div class="progress" aria-hidden="true"><div class="progress-bar"></div></div>
+
+  <article class="chapter" lang={BOOK.lang}>
+    <header class="chapter-header">
+      <a href="/konyv" class="book-title">{BOOK.title}</a>
+      <p class="chapter-number">{number}. fejezet</p>
+      <h1>{title}</h1>
+      <p class="meta" lang="hu">
+        {formatDate(date)} · kb. {minutes} perc olvasás ·
+        <a href={royalroad ?? BOOK.royalroad} target="_blank" rel="noopener">Olvasd Royal Roadon ↗</a>
+      </p>
+    </header>
+
+    <div class="prose">
+      <slot />
+    </div>
+
+    <ChapterNav prev={prev} next={next} />
+  </article>
+</BaseLayout>
+
+<style>
+  .progress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    z-index: 20;
+  }
+  .progress-bar {
+    height: 100%;
+    width: 100%;
+    background: var(--accent);
+    transform-origin: left;
+    transform: scaleX(0);
+  }
+
+  .chapter {
+    max-width: 42rem; /* kb. 70 karakter / sor: ez a legkényelmesebb olvasáshoz */
+    margin-inline: auto;
+    padding: 2.5rem 1.25rem 0;
+  }
+
+  .chapter-header {
+    text-align: center;
+    margin-bottom: 2.5rem;
+  }
+  .book-title {
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+  .chapter-number {
+    margin: 1rem 0 0;
+    color: var(--text-muted);
+  }
+  h1 {
+    margin: 0.25rem 0 0.75rem;
+    font-family: var(--font-serif);
+    font-size: clamp(1.8rem, 5vw, 2.5rem);
+  }
+  .meta {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+
+  /* A fejezet szövege: a Markdownból jövő elemekre :global kell,
+     mert azokat nem ez a fájl hozza létre. */
+  .prose {
+    font-family: var(--font-serif);
+    font-size: 1.15rem;
+    line-height: 1.8;
+    hyphens: auto;
+  }
+  .prose :global(p) {
+    margin: 0 0 1.2em;
+  }
+  .prose :global(hr) {
+    border: none;
+    text-align: center;
+    margin: 2rem 0;
+  }
+  .prose :global(hr)::after {
+    content: '⁂';
+    color: var(--text-muted);
+  }
+</style>
+
+<script>
+  // A folyamatjelző kitöltése görgetés közben (0% = eleje, 100% = vége)
+  const bar = document.querySelector<HTMLElement>('.progress-bar');
+
+  function update() {
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    const ratio = max > 0 ? window.scrollY / max : 0;
+    bar?.style.setProperty('transform', `scaleX(${ratio})`);
+  }
+
+  window.addEventListener('scroll', update, { passive: true });
+  window.addEventListener('resize', update);
+  update();
+</script>

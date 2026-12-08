@@ -1,0 +1,199 @@
+---
+// FŐOLDAL ( / )
+// A szövegeket bátran írd át: ami a --- alatt van, az HTML, ami megjelenik.
+import { Image } from 'astro:assets';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { BOOK, LINKS, SITE } from '../consts';
+import { getChapters } from '../lib/konyv';
+
+// A képeket importáljuk: így az Astro a buildnél optimalizálja őket
+// (kisebb méret, WebP formátum), és ellenőrzi, hogy léteznek-e.
+import portraitLight from '../assets/img/vilagos.png';
+import portraitDark from '../assets/img/sotet.png';
+
+// A technológiák listája a "chipekhez"
+const skills = ['C#', 'TypeScript', 'JavaScript', 'C / C++', 'Python', 'SQL', 'Java'];
+
+// A legutóbb megjelent fejezet (a lista utolsó eleme)
+const chapters = await getChapters();
+const latest = chapters.at(-1);
+---
+
+<BaseLayout>
+  <!-- ========== BEMUTATKOZÁS (hero) ========== -->
+  <section class="container hero">
+    <div class="hero-text">
+      <p class="hello">Szia, én</p>
+      <h1>{SITE.name}</h1>
+      <p class="lead">
+        Mérnökinformatikus hallgató vagyok, és <strong>gyakornoki helyet keresek </strong>
+        Informatikával kapcsolatos területen.
+      </p>
+      <p>
+        Szívesen tanulok új dolgokat, főleg ha azt látom, hogy van értelme annak amit csinálok.
+      </p>
+      <p>
+        A videójátékokat, filmnézést és egyéb szabidős tevékenységet nem tartom hobbynak.
+        Az én hobbim a történetírás, ami segít a fogalmazási és írási készségeim fejlesztésébe.
+      </p>
+
+      <div class="buttons">
+        <a class="btn btn-primary" href="/projektek">Projektjeim →</a>
+        <a class="btn" href="/cv.pdf" download>CV letöltése</a>
+      </div>
+
+      <ul class="skills" aria-label="Technológiák">
+        {skills.map((s) => <li>{s}</li>)}
+      </ul>
+    </div>
+
+    <!-- Két kép: CSS dönti el, melyik látszik (világos / sötét téma) -->
+    <div class="hero-photo">
+      <Image src={portraitLight} alt={`${SITE.name} portréja`} class="photo photo-light" widths={[416, 832]} sizes="(max-width: 760px) 16rem, 26rem" loading="eager" />
+      <Image src={portraitDark} alt={`${SITE.name} portréja`} class="photo photo-dark" widths={[416, 832]} sizes="(max-width: 760px) 16rem, 26rem" loading="eager" />
+    </div>
+  </section>
+
+  <!-- ========== KÁRTYÁK: könyv + játék ========== -->
+  <section class="container cards">
+    <article class="card">
+      <p class="card-label">Könyv</p>
+      <h2>{BOOK.title}</h2>
+      {
+        latest ? (
+          <p>
+            Legújabb fejezet: <span lang={BOOK.lang}>„{latest.data.title}”</span>
+          </p>
+        ) : (
+          <p>Hamarosan…</p>
+        )
+      }
+      {latest && <a class="btn" href={`/konyv/${latest.id}`}>Olvasom →</a>}
+    </article>
+
+    <article class="card">
+      <p class="card-label">Játék</p>
+      <h2>Torony</h2>
+      <p>Egy böngészős ügyességi játék, amit én írok. Hamarosan játszható!</p>
+      <a class="btn" href="/jatek">Megnézem →</a>
+    </article>
+  </section>
+
+  <!-- ========== KAPCSOLAT ========== -->
+  <section class="container contact">
+    <h2>Keress meg!</h2>
+    <p>Ha van gyakornoki lehetőséged, vagy csak beszélgetnél a projektjeimről, írj nyugodtan.</p>
+    <div class="buttons">
+      <a class="btn btn-primary" href={LINKS.email}>E-mail küldése</a>
+      <a class="btn" href={LINKS.github} target="_blank" rel="noopener">GitHub</a>
+      {LINKS.linkedin && <a class="btn" href={LINKS.linkedin} target="_blank" rel="noopener">LinkedIn</a>}
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  /* ---------- Hero ---------- */
+  .hero {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    gap: 2rem;
+    align-items: center;
+    padding-block: 3rem 2rem;
+  }
+  .hello {
+    margin: 0;
+    font-family: var(--font-mono);
+    color: var(--accent);
+  }
+  h1 {
+    margin: 0.25rem 0 1rem;
+    font-size: clamp(2.2rem, 6vw, 3.4rem);
+  }
+  .lead {
+    font-size: 1.2rem;
+  }
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+  }
+
+  .skills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    list-style: none;
+    padding: 0;
+    margin: 1.75rem 0 0;
+  }
+  .skills li {
+    padding: 0.2rem 0.65rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    color: var(--text-muted);
+  }
+
+  /* A kép: alapból (világos téma) a világos változat látszik */
+  .hero-photo :global(.photo) {
+    width: 100%;
+    height: auto;
+    max-width: 26rem;
+    margin-inline: auto;
+  }
+  .hero-photo :global(.photo-dark) {
+    display: none;
+  }
+  :global([data-theme='dark']) .hero-photo :global(.photo-light) {
+    display: none;
+  }
+  :global([data-theme='dark']) .hero-photo :global(.photo-dark) {
+    display: block;
+  }
+
+  /* ---------- Kártyák ---------- */
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+    gap: 1.25rem;
+    padding-block: 2rem;
+  }
+  .card {
+    padding: 1.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-soft);
+  }
+  .card h2 {
+    margin: 0.25rem 0 0.5rem;
+  }
+  .card-label {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--accent);
+  }
+
+  /* ---------- Kapcsolat ---------- */
+  .contact {
+    padding-block: 2rem;
+  }
+
+  /* ---------- Mobil: a kép a szöveg fölé kerül ---------- */
+  @media (max-width: 760px) {
+    .hero {
+      grid-template-columns: 1fr;
+      padding-top: 1.5rem;
+    }
+    .hero-photo {
+      order: -1;
+    }
+    .hero-photo :global(.photo) {
+      max-width: 16rem;
+    }
+  }
+</style>

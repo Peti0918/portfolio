@@ -1,0 +1,16 @@
+# build kimenet
+dist/
+.astro/
+.wrangler/
+
+# függőségek
+node_modules/
+
+# környezeti változók / titkok
+.env
+.env.*
+.dev.vars
+
+# rendszerfájlok
+.DS_Store
+Thumbs.db

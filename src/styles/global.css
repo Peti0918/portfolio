@@ -1,0 +1,187 @@
+/* ============================================================
+   Globális stílus: színek, betűk, alapelemek.
+   A két téma csak a változók (--valami) értékében különbözik.
+   ============================================================ */
+
+/* Világos téma (alapértelmezett) */
+:root {
+  --bg: #fcf6d1;
+  --bg-soft: #bcbdc1;
+  --bg-bar: #efe3a8; /* fejléc és lábléc háttere (a --bg-nél sötétebb) */
+  --text: #1a1c23;
+  --text-muted: #5b6070;
+  --border: #e2e4ea;
+  --accent: #d5b410;
+  --accent-hover: #e3da94;
+  --accent-contrast: #ffffff;
+
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  --font-serif: Georgia, "Times New Roman", serif;
+
+  --max-width: 64rem;
+  --radius: 0.5rem;
+
+  color-scheme: light;
+}
+
+/* Sötét téma: a <html data-theme="dark"> esetén érvényes */
+:root[data-theme="dark"] {
+  --bg: #11150f;
+  --bg-soft: #495544;
+  --bg-bar: #0a0d08; /* fejléc és lábléc háttere (a --bg-nél sötétebb) */
+  --text: #e6e8ee;
+  --text-muted: #9aa0b0;
+  --border: #2a2e3a;
+  --accent: #d5b410;
+  --accent-hover: #a5b4fc;
+  --accent-contrast: #0f1117;
+
+  color-scheme: dark;
+}
+
+/* ---------- Alapok ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  line-height: 1.6;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+main {
+  flex: 1;
+}
+
+/* Középre igazított, max. szélességű tartalom */
+.container {
+  width: 100%;
+  max-width: var(--max-width);
+  margin-inline: auto;
+  padding-inline: 1.25rem;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+/* Rámutatáskor a link színe NEM változik, csak aláhúzás jelenik meg */
+a:hover {
+  text-decoration: underline;
+}
+
+/* ---------- Beúszó aláhúzás (pl. menü, lábléc) ----------
+   Használat: <a class="link-underline" href="...">
+   Rámutatáskor balról jobbra beúszik egy csík,
+   az egér elvitelekor jobbra kiúszik. */
+.link-underline {
+  position: relative;
+  color: var(--text);
+  text-decoration: none;
+}
+.link-underline:hover {
+  color: var(--text);
+  text-decoration: none;
+}
+.link-underline::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -0.2em;
+  height: 2px;
+  background: var(--accent);
+  transform: scaleX(0); /* alapból 0 széles = nem látszik */
+  transform-origin: right; /* elvitelkor jobbra húzódik össze */
+  transition: transform 0.3s ease;
+}
+.link-underline:hover::after,
+.link-underline:focus-visible::after,
+.link-underline.active::after {
+  transform: scaleX(1); /* teljes szélesség */
+  transform-origin: left; /* rámutatáskor balról nő */
+}
+
+/* Akinek a gépén ki van kapcsolva az animáció, annak ne mozogjon */
+@media (prefers-reduced-motion: reduce) {
+  .link-underline::after {
+    transition: none;
+  }
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.25;
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* ---------- Gombok ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 1rem;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg-soft);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.btn:hover {
+  border-color: var(--accent);
+  text-decoration: none;
+  color: var(--text);
+}
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+.btn-primary:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--accent-contrast);
+}
+
+/* Csak képernyőolvasóknak látható szöveg (akadálymentesség) */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Billentyűzetes navigációnál jól látható fókusz */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

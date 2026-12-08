@@ -1,0 +1,59 @@
+---
+// Lapozó a fejezet alján: [← előző]  [Tartalomjegyzék]  [következő →]
+import type { Chapter } from '../lib/konyv';
+
+interface Props {
+  prev?: Chapter;
+  next?: Chapter;
+}
+
+const { prev, next } = Astro.props;
+---
+
+<nav class="chapter-nav" aria-label="Fejezetek közötti lapozás">
+  {
+    prev ? (
+      <a class="btn" href={`/konyv/${prev.id}`}>← {prev.data.number}. fejezet</a>
+    ) : (
+      <span />
+    )
+  }
+  <a class="btn" href="/konyv">Tartalomjegyzék</a>
+  {
+    next ? (
+      <a class="btn" href={`/konyv/${next.id}`}>{next.data.number}. fejezet →</a>
+    ) : (
+      <span />
+    )
+  }
+</nav>
+
+<style>
+  .chapter-nav {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 0.75rem;
+    align-items: center;
+    margin-top: 3rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+  }
+  .chapter-nav > :first-child {
+    justify-self: start;
+  }
+  .chapter-nav > :last-child {
+    justify-self: end;
+  }
+
+  @media (max-width: 520px) {
+    .chapter-nav {
+      grid-template-columns: 1fr 1fr;
+    }
+    /* mobilon a Tartalomjegyzék gomb külön sorba kerül alulra */
+    .chapter-nav > :nth-child(2) {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      justify-self: center;
+    }
+  }
+</style>

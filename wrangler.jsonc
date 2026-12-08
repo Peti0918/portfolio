@@ -1,0 +1,10 @@
+{
+  // A Cloudflare Worker neve (a dashboardon így fog megjelenni)
+  "name": "portfolio",
+  "compatibility_date": "2026-12-01",
+  // Statikus oldal: a Worker csak kiszolgálja a dist/ mappa fájljait
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "404-page"
+  }
+}

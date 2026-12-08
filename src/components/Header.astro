@@ -1,0 +1,146 @@
+---
+// Fejléc, három részre osztva:
+//   bal: >_ név      közép: menü + CV      jobb: ☀/☾ (mobilon + ☰)
+// Mobilon a menü a ☰ gomb mögé kerül.
+import ThemeToggle from './ThemeToggle.astro';
+import { NAV, SITE } from '../consts';
+
+// Az aktuális oldal címe, hogy a menüben kiemeljük, hol vagyunk
+const path = Astro.url.pathname.replace(/\/$/, '');
+const isActive = (href: string) => path === href || path.startsWith(href + '/');
+---
+
+<header class="site-header">
+  <div class="inner">
+    <!-- BAL -->
+    <a href="/" class="logo">
+      <span class="logo-mark">&gt;_</span>
+      {SITE.name}
+    </a>
+
+    <!-- KÖZÉP -->
+    <nav class="nav" id="main-nav" aria-label="Fő menü">
+      {
+        NAV.map((item) => (
+          <a href={item.href} class:list={['nav-link', 'link-underline', { active: isActive(item.href) }]}>
+            {item.label}
+          </a>
+        ))
+      }
+      <a href="/cv.pdf" class="nav-link link-underline" download>CV ⬇</a>
+    </nav>
+
+    <!-- JOBB -->
+    <div class="actions">
+      <ThemeToggle />
+      <button class="menu-btn" type="button" aria-label="Menü" aria-expanded="false" aria-controls="main-nav">
+        ☰
+      </button>
+    </div>
+  </div>
+</header>
+
+<style>
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--bg-bar);
+  }
+
+  /* Három oszlop: a két szélső egyforma széles (1fr), így a középső
+     (a menü) mindig pontosan középen van, akármilyen hosszú a név. */
+  .inner {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    height: 4rem;
+    padding-inline: 1.5rem; /* teljes szélesség, csak egy kis szegéllyel */
+  }
+
+  .logo {
+    justify-self: start;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .logo:hover {
+    text-decoration: none;
+    color: var(--text);
+  }
+  .logo-mark {
+    font-family: var(--font-mono);
+    color: var(--accent);
+  }
+
+  .nav {
+    display: flex;
+    gap: 2rem;
+  }
+  /* A menüpontok sima szöveges linkek; a beúszó csíkot
+     a global.css "link-underline" osztálya adja. Az aktuális oldalnál
+     (active) a csík folyamatosan látszik. */
+  .nav-link {
+    padding-block: 0.25rem;
+    font-weight: 500;
+  }
+
+  .actions {
+    grid-column: 3; /* mobilon is a jobb szélen marad, amikor a menü lenyíló panel lesz */
+    justify-self: end;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  /* A ☰ gomb is "beleolvad" a fejlécbe, mint a témaváltó */
+  .menu-btn {
+    display: none;
+    padding: 0.25rem;
+    border: none;
+    background: none;
+    color: var(--text);
+    font-size: 1.6rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  /* ---------- Mobil nézet ---------- */
+  @media (max-width: 720px) {
+    .inner {
+      padding-inline: 1.25rem;
+    }
+    .menu-btn {
+      display: inline-flex;
+    }
+    /* A menü lenyíló panel lesz, alapból rejtve */
+    .nav {
+      display: none;
+      position: absolute;
+      top: 4rem;
+      left: 0;
+      right: 0;
+      flex-direction: column;
+      gap: 1rem;
+      align-items: flex-start; /* a csík csak a szöveg széles legyen */
+      padding: 1rem 1.25rem 1.25rem;
+      background: var(--bg-bar);
+    }
+    .nav.open {
+      display: flex;
+    }
+  }
+</style>
+
+<script>
+  // Mobil menü nyitása / zárása
+  const btn = document.querySelector<HTMLButtonElement>('.menu-btn');
+  const nav = document.querySelector<HTMLElement>('#main-nav');
+
+  btn?.addEventListener('click', () => {
+    const open = nav?.classList.toggle('open') ?? false;
+    btn.setAttribute('aria-expanded', String(open));
+  });
+</script>

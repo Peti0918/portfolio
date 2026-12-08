@@ -1,0 +1,137 @@
+---
+// A könyv nyitóoldala: leírás, gombok, fejezetlista.
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { BOOK } from '../../consts';
+import { formatDate, getChapters, isNew, readingTime } from '../../lib/konyv';
+
+const chapters = await getChapters();
+const first = chapters[0];
+---
+
+<BaseLayout title={BOOK.title} description={BOOK.description}>
+  <section class="container book">
+    <header class="book-header">
+      <p class="label">Könyv</p>
+      <h1>{BOOK.title}</h1>
+      <p class="description">{BOOK.description}</p>
+
+      <div class="buttons">
+        {first && <a class="btn btn-primary" href={`/konyv/${first.id}`}>Olvasás az elejéről →</a>}
+        <a class="btn" href="/rss.xml">RSS feliratkozás</a>
+        <a class="btn" href={BOOK.royalroad} target="_blank" rel="noopener">Royal Road ↗</a>
+      </div>
+    </header>
+
+    <h2>Fejezetek <span class="count">({chapters.length})</span></h2>
+
+    <ol class="chapter-list">
+      {
+        chapters.map((ch) => (
+          <li>
+            <a href={`/konyv/${ch.id}`} class="chapter-row">
+              <span class="num">{ch.data.number}.</span>
+              <span class="title" lang={BOOK.lang}>
+                {ch.data.title}
+                {isNew(ch.data.date) && <span class="badge">ÚJ</span>}
+              </span>
+              <span class="date">{formatDate(ch.data.date)}</span>
+              <span class="time">~{readingTime(ch.body)} perc</span>
+            </a>
+          </li>
+        ))
+      }
+    </ol>
+  </section>
+</BaseLayout>
+
+<style>
+  .book {
+    max-width: 48rem;
+    padding-top: 3rem;
+  }
+  .label {
+    margin: 0;
+    font-family: var(--font-mono);
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-size: 0.85rem;
+  }
+  h1 {
+    margin: 0.25rem 0 0.75rem;
+    font-family: var(--font-serif);
+    font-size: clamp(2.2rem, 6vw, 3rem);
+  }
+  .description {
+    color: var(--text-muted);
+    font-size: 1.1rem;
+  }
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+  }
+  h2 {
+    margin-top: 3rem;
+  }
+  .count {
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+
+  .chapter-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    border-top: 1px solid var(--border);
+  }
+  .chapter-row {
+    display: grid;
+    grid-template-columns: 2.5rem 1fr auto auto;
+    gap: 1rem;
+    align-items: baseline;
+    padding: 0.9rem 0.5rem;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+  }
+  .chapter-row:hover {
+    background: var(--bg-soft);
+    text-decoration: none;
+    color: var(--text);
+  }
+  .num,
+  .date,
+  .time {
+    color: var(--text-muted);
+    font-size: 0.9rem;
+  }
+  .num {
+    font-family: var(--font-mono);
+  }
+  .title {
+    font-weight: 600;
+  }
+  .badge {
+    margin-left: 0.5rem;
+    padding: 0.1rem 0.4rem;
+    border-radius: 0.25rem;
+    background: var(--accent);
+    color: var(--accent-contrast);
+    font-size: 0.7rem;
+    font-weight: 700;
+    vertical-align: middle;
+  }
+
+  /* Mobilon a dátum és az idő a cím alá kerül */
+  @media (max-width: 560px) {
+    .chapter-row {
+      grid-template-columns: 2rem 1fr;
+      row-gap: 0.2rem;
+    }
+    .date,
+    .time {
+      grid-column: 2;
+    }
+  }
+</style>
