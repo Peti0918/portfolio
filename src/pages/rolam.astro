@@ -1,11 +1,191 @@
 ---
-// IDEIGLENES: a következő lépésekben ezt az oldalt rendesen megírjuk.
+// RÓLAM ( /rolam )
+// Szakaszok, amelyekben a kép és a szöveg váltakozva bal/jobb oldalon áll.
+import { Image } from 'astro:assets';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import { LINKS } from '../consts';
+
+import portraitLight from '../assets/img/vilagos.png';
+import portraitDark from '../assets/img/sotet.png';
+import hedgehog from '../assets/img/sun.png';
+import turtle from '../assets/img/teknos.png';
+
+// Közös képbeállítás: a böngésző a kijelzőhöz illő méretet tölti le
+const imgProps = { widths: [360, 720], sizes: '(max-width: 760px) 14rem, 22rem' };
 ---
 
-<BaseLayout title="Rólam">
-  <section class="container">
-    <h1>Rólam</h1>
-    <p>Hamarosan…</p>
-  </section>
+<BaseLayout title="Rólam" description="Pár szó rólam: tanulmányok, érdeklődés, hobbik.">
+  <div class="container page">
+    <header class="page-header">
+      <p class="label">Rólam</p>
+      <h1>Pár szó rólam</h1>
+    </header>
+
+    <!-- ========== 1. Tanulmányok ========== -->
+    <section class="row">
+      <div class="text">
+        <h2>Tanulmányok és érdeklődés</h2>
+        <p>
+          A BME-n tanulok mérnökinformatikusnak. Leginkább a hálózatok érdekelnek. Az egyik egyetemi projektemben
+          például arra kerestem választ, hogy két földi állomás mikor tud műholdakon keresztül titkos kulcsot
+          megosztani. Ehhez <a href="/projektek/kvantum-muholdas-halozat">Pythonban írtam egy szimulátort</a>.
+        </p>
+        <p>
+          Az egyetemen senior is voltam: három társammal együtt vittünk egy elsős tankört, és segítettünk a gólyáknak
+          eligazodni az egyetemi életben.
+        </p>
+      </div>
+      <div class="media">
+        <Image src={portraitLight} alt="Portré" class="img photo-light" {...imgProps} />
+        <Image src={portraitDark} alt="Portré" class="img photo-dark" {...imgProps} />
+      </div>
+    </section>
+
+    <!-- ========== 2. Szabadidő ========== -->
+    <section class="row reverse">
+      <div class="text">
+        <h2>Szabadidőben</h2>
+        <p>
+          Szeretek olvasni, és egy saját fantasyregényen is dolgozom. Az első fejezetei
+          <a href="/konyv">itt az oldalon is olvashatók</a>.
+        </p>
+        <p>Emellett szívesen nézek sorozatokat, néha a kelleténél többet is.</p>
+      </div>
+      <div class="media">
+        <Image src={hedgehog} alt="Süni illusztráció" class="img" {...imgProps} />
+      </div>
+    </section>
+
+    <!-- ========== 3. Fun factek ========== -->
+    <section class="row">
+      <div class="text">
+        <h2>Fun factek</h2>
+        <ul class="facts">
+          <li>
+            <strong>Hegedű:</strong> általános iskolában tanultam hegedülni. Talán még most is tudok egy kicsit: ha mást
+            nem is, A Keresztapa filmzenéjét biztosan el tudom játszani.
+            <!-- Ide kerülhet majd a karácsonyi videó -->
+          </li>
+          <li>
+            <strong>Teknős:</strong> van otthon egy ékszerteknősöm.
+          </li>
+        </ul>
+      </div>
+      <div class="media">
+        <Image src={turtle} alt="Ékszerteknős illusztráció" class="img" {...imgProps} />
+      </div>
+    </section>
+
+    <!-- ========== Zárás ========== -->
+    <section class="cta">
+      <h2>Dolgozzunk együtt!</h2>
+      <p>Gyakornoki helyet keresek full-stack vagy szoftverfejlesztő területen.</p>
+      <div class="buttons">
+        <a class="btn btn-primary" href="/cv.pdf" download>CV letöltése</a>
+        <a class="btn" href={LINKS.email}>Írj nekem</a>
+      </div>
+    </section>
+  </div>
 </BaseLayout>
+
+<style>
+  .page {
+    padding-top: 3rem;
+  }
+  .label {
+    margin: 0;
+    font-family: var(--font-mono);
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-size: 0.85rem;
+  }
+  h1 {
+    margin: 0.25rem 0 1rem;
+    font-size: clamp(2.2rem, 6vw, 3rem);
+  }
+
+  /* ---------- Kép + szöveg sorok ---------- */
+  .row {
+    display: grid;
+    grid-template-columns: 1.3fr 1fr;
+    gap: 3rem;
+    align-items: center;
+    padding-block: 2.5rem;
+  }
+  /* minden második sorban a kép kerül balra */
+  .row.reverse .media {
+    order: -1;
+  }
+
+  .text h2 {
+    margin-top: 0;
+    font-size: 1.8rem;
+  }
+  .text p,
+  .facts li {
+    font-size: 1.1rem;
+  }
+
+  .facts {
+    padding-left: 1.2rem;
+  }
+  .facts li {
+    margin-bottom: 0.75rem;
+  }
+
+  .media {
+    display: flex;
+    justify-content: center;
+  }
+  .media :global(.img) {
+    width: 100%;
+    max-width: 22rem;
+    height: auto;
+  }
+
+  /* Portré: a témához illő változat látszik (mint a főoldalon) */
+  .media :global(.photo-dark) {
+    display: none;
+  }
+  :global([data-theme='dark']) .media :global(.photo-light) {
+    display: none;
+  }
+  :global([data-theme='dark']) .media :global(.photo-dark) {
+    display: block;
+  }
+
+  /* ---------- Zárás ---------- */
+  .cta {
+    margin-top: 2rem;
+    padding: 2.5rem;
+    border-radius: var(--radius);
+    background: var(--bg-bar);
+    text-align: center;
+  }
+  .cta h2 {
+    margin-top: 0;
+  }
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.75rem;
+    margin-top: 1.25rem;
+  }
+
+  /* ---------- Mobil: egymás alatt, a kép felül ---------- */
+  @media (max-width: 760px) {
+    .row {
+      grid-template-columns: 1fr;
+      gap: 1.5rem;
+      padding-block: 1.5rem;
+    }
+    .row .media {
+      order: -1;
+    }
+    .media :global(.img) {
+      max-width: 14rem;
+    }
+  }
+</style>

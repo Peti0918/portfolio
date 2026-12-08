@@ -1,6 +1,136 @@
 ---
-// IDEIGLENES: amíg nincs kész a tartalomgyűjtemény, nem generálunk oldalakat.
-export function getStaticPaths() {
-  return [];
+// Egy projekt saját oldala ( /projektek/<fájlnév> ).
+// Ugyanúgy működik, mint a könyvfejezeteknél: egy sablonból minden projekthez készül egy oldal.
+import { Image } from 'astro:assets';
+import { render } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { getProjects } from '../../lib/projektek';
+
+export async function getStaticPaths() {
+  const projects = await getProjects();
+  return projects.map((project) => ({
+    params: { slug: project.id },
+    props: { project },
+  }));
 }
+
+const { project } = Astro.props;
+const { title, summary, tags, status, github, demo, cover } = project.data;
+const { Content } = await render(project);
 ---
+
+<BaseLayout title={title} description={summary}>
+  <article class="project">
+    <a class="back link-underline" href="/projektek">← Összes projekt</a>
+
+    <header>
+      {status === 'fejlesztés alatt' && <p class="status">Fejlesztés alatt</p>}
+      <h1>{title}</h1>
+      <p class="summary">{summary}</p>
+
+      <ul class="tags">
+        {tags.map((t) => <li>{t}</li>)}
+      </ul>
+
+      {
+        (github || demo) && (
+          <div class="buttons">
+            {demo && (
+              <a class="btn btn-primary" href={demo} target="_blank" rel="noopener">
+                Élő demó ↗
+              </a>
+            )}
+            {github && (
+              <a class="btn" href={github} target="_blank" rel="noopener">
+                Forráskód (GitHub) ↗
+              </a>
+            )}
+          </div>
+        )
+      }
+    </header>
+
+    {cover && <Image src={cover} alt={title} class="cover" width={1280} />}
+
+    <div class="prose">
+      <Content />
+    </div>
+  </article>
+</BaseLayout>
+
+<style>
+  .project {
+    max-width: 46rem;
+    margin-inline: auto;
+    padding: 2.5rem 1.25rem 0;
+  }
+
+  .back {
+    font-size: 0.95rem;
+  }
+
+  header {
+    margin: 2rem 0 2.5rem;
+  }
+  .status {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+  }
+  h1 {
+    margin: 0.25rem 0 0.75rem;
+    font-size: clamp(2rem, 5vw, 2.8rem);
+  }
+  .summary {
+    color: var(--text-muted);
+    font-size: 1.15rem;
+  }
+
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    list-style: none;
+    padding: 0;
+    margin: 1.25rem 0 0;
+  }
+  .tags li {
+    padding: 0.15rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+  }
+
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+  }
+
+  .project :global(.cover) {
+    width: 100%;
+    height: auto;
+    border-radius: var(--radius);
+    margin-bottom: 2rem;
+  }
+
+  /* A Markdownból jövő tartalom stílusa */
+  .prose :global(h2) {
+    margin-top: 2.5rem;
+  }
+  .prose :global(li) {
+    margin-bottom: 0.35rem;
+  }
+  .prose :global(pre) {
+    padding: 1rem 1.25rem;
+    border-radius: var(--radius);
+    overflow-x: auto;
+    font-size: 0.9rem;
+    line-height: 1.5;
+  }
+</style>

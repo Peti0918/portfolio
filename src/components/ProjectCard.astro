@@ -1,0 +1,105 @@
+---
+// Egy projekt kártyája a listában: (kép), cím, leírás, technológia-címkék.
+// Az egész kártya egy link a projekt saját oldalára.
+import { Image } from 'astro:assets';
+import type { Project } from '../lib/projektek';
+
+interface Props {
+  project: Project;
+}
+
+const { project } = Astro.props;
+const { title, summary, tags, status, cover } = project.data;
+---
+
+<a class="card" href={`/projektek/${project.id}`}>
+  {cover && <Image src={cover} alt="" class="cover" width={640} />}
+
+  <div class="body">
+    {status === 'fejlesztés alatt' && <span class="status">Fejlesztés alatt</span>}
+    <h3>{title}</h3>
+    <p class="summary">{summary}</p>
+    <ul class="tags">
+      {tags.map((t) => <li>{t}</li>)}
+    </ul>
+    <span class="more">Részletek →</span>
+  </div>
+</a>
+
+<style>
+  .card {
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--radius);
+    background: var(--bg-bar);
+    color: var(--text);
+    overflow: hidden;
+    transition: transform 0.25s ease;
+  }
+  .card:hover {
+    color: var(--text);
+    text-decoration: none;
+    transform: translateY(-4px); /* rámutatáskor kicsit megemelkedik */
+  }
+
+  .card :global(.cover) {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+  }
+
+  .body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    padding: 1.5rem;
+  }
+
+  .status {
+    align-self: flex-start;
+    margin-bottom: 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+  }
+
+  h3 {
+    margin: 0 0 0.5rem;
+    font-size: 1.3rem;
+  }
+
+  .summary {
+    margin: 0 0 1rem;
+    color: var(--text-muted);
+  }
+
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    list-style: none;
+    padding: 0;
+    margin: 0 0 1.25rem;
+  }
+  .tags li {
+    padding: 0.1rem 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+  }
+
+  /* A "Részletek →" mindig a kártya aljára kerül */
+  .more {
+    margin-top: auto;
+    font-weight: 600;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card {
+      transition: none;
+    }
+  }
+</style>

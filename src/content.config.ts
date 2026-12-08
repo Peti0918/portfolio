@@ -18,5 +18,21 @@ const konyv = defineCollection({
   }),
 });
 
-// A "projektek" gyűjteményt akkor vesszük fel, amikor a projektoldalakat írjuk.
-export const collections = { konyv };
+const projektek = defineCollection({
+  loader: glob({ pattern: '**/*.md', base: './src/content/projektek' }),
+  // Az image() segítségével a borítókép útvonalát is ellenőrzi és optimalizálja
+  schema: ({ image }) =>
+    z.object({
+      title: z.string(),                   // a projekt neve
+      summary: z.string(),                 // 1-2 mondatos leírás a kártyára
+      tags: z.array(z.string()),           // technológiák: ['Python', 'NetworkX']
+      status: z.enum(['kész', 'fejlesztés alatt']).default('kész'),
+      github: z.url().optional(),          // GitHub repó linkje
+      demo: z.url().optional(),            // élő demó linkje
+      cover: image().optional(),           // borítókép (src/assets/... útvonal)
+      order: z.number().default(100),      // sorrend a listában (kisebb = előrébb)
+      draft: z.boolean().default(false),   // ha true, nem jelenik meg
+    }),
+});
+
+export const collections = { konyv, projektek };
