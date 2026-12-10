@@ -3,6 +3,7 @@
 import { DRAG_SENSITIVITY } from './config';
 import { Game } from './game';
 import { GameRenderer } from './renderer';
+import { Sound } from './sound';
 
 const BEST_KEY = 'fth-best'; // a helyi rekord kulcsa a localStorage-ban
 
@@ -17,6 +18,21 @@ export function mountGame(root: HTMLElement) {
   const restartBtn = root.querySelector<HTMLButtonElement>('[data-restart]')!;
   const startEl = root.querySelector<HTMLElement>('[data-start]')!;
   const startBtn = root.querySelector<HTMLButtonElement>('[data-startbtn]')!;
+  const muteBtn = root.querySelector<HTMLButtonElement>('[data-mute]')!;
+
+  // ---------- Hang ----------
+  const sound = new Sound();
+  const showMute = () => {
+    muteBtn.textContent = sound.muted ? '🔇' : '🔊';
+    muteBtn.setAttribute('aria-label', sound.muted ? 'Hang bekapcsolása (M)' : 'Hang némítása (M)');
+  };
+  showMute();
+  muteBtn.addEventListener('click', () => {
+    sound.unlock();
+    sound.toggleMute();
+    showMute();
+    muteBtn.blur(); // az Enter/Szóköz ne ezt a gombot nyomja újra
+  });
 
   // Indításig csak kirajzoljuk a jelenetet, a játék nem fut
   let started = false;
@@ -25,6 +41,7 @@ export function mountGame(root: HTMLElement) {
     started = true;
     startEl.hidden = true;
     hintEl.hidden = false;
+    sound.unlock(); // a böngésző csak felhasználói művelet után enged hangot
     last = performance.now();
   }
 
@@ -38,9 +55,14 @@ export function mountGame(root: HTMLElement) {
     g.onLevelPassed = (level) => {
       scoreEl.textContent = String(level);
       hintEl.hidden = true;
+      sound.levelPassed(level);
     };
-    g.onBounce = () => renderer.splat(g);
+    g.onBounce = (level) => {
+      renderer.splat(g);
+      sound.bounce(level);
+    };
     g.onDeath = (reason) => {
+      sound.death();
       if (reason === 'danger') renderer.splat(g, true); // a piros zónán is ott marad a nyoma
       if (g.score > best) {
         best = g.score;
@@ -79,6 +101,7 @@ export function mountGame(root: HTMLElement) {
     if (['ArrowLeft', 'KeyA'].includes(e.code)) keys.left = true;
     else if (['ArrowRight', 'KeyD'].includes(e.code)) keys.right = true;
     else if ((e.code === 'Space' || e.code === 'Enter') && game.status === 'dead') restart();
+    else if (e.code === 'KeyM') muteBtn.click();
     else return;
     e.preventDefault(); // a nyilak és a szóköz ne görgessék az oldalt
     updateInput();
