@@ -10,8 +10,8 @@ export const SITE = {
 
 export const LINKS = {
   github: 'https://github.com/peti0918',
-  // Üres szöveg = a LinkedIn link nem jelenik meg. Ha meglesz a profil, ide írd a címét.
-  linkedin: '',
+  // Üres szöveg = a LinkedIn link nem jelenik meg.
+  linkedin: 'https://www.linkedin.com/in/p%C3%A9ter-horv%C3%A1th-47035b445/',
   email: 'mailto:horv.peti14@gmail.com',
 };
 
