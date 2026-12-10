@@ -39,7 +39,9 @@ export function mountGame(root: HTMLElement) {
       scoreEl.textContent = String(level);
       hintEl.hidden = true;
     };
+    g.onBounce = () => renderer.splat(g);
     g.onDeath = (reason) => {
+      if (reason === 'danger') renderer.splat(g, true); // a piros zónán is ott marad a nyoma
       if (g.score > best) {
         best = g.score;
         localStorage.setItem(BEST_KEY, String(best));

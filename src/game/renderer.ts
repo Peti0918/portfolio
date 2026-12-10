@@ -3,10 +3,12 @@
 
 import {
   AmbientLight,
+  BufferGeometry,
   Color,
   CylinderGeometry,
   DirectionalLight,
   ExtrudeGeometry,
+  Float32BufferAttribute,
   Fog,
   Group,
   Mesh,
@@ -26,7 +28,7 @@ import {
   TOWER_RADIUS,
 } from './config';
 import { platformTop, type Game } from './game';
-import { TAU, type Arc, type LevelData } from './levels';
+import { TAU, arcContains, norm, type Arc, type LevelData } from './levels';
 
 // Színek: lefelé haladva a háttér egyre vörösebb ("Falling to Hell")
 const BG_TOP = new Color('#15120f');
@@ -39,6 +41,7 @@ const COLORS = {
   danger: '#e0322b',
   ball: '#d5b410',
   ballDead: '#e0322b',
+  paint: ['#d5b410', '#c9a40c', '#e0c22a'],
 };
 
 const VISIBLE_ABOVE = 3; // ennyi szint látszik a labda fölött
@@ -60,7 +63,22 @@ export class GameRenderer {
     danger: new MeshStandardMaterial({ color: COLORS.danger, roughness: 0.5, emissive: '#5a0000' }),
     pole: new MeshStandardMaterial({ color: COLORS.pole, roughness: 0.9 }),
     ball: new MeshStandardMaterial({ color: COLORS.ball, roughness: 0.35, metalness: 0.3 }),
+    // Festék: a labda színének pár árnyalata, fényes ("nedves") felülettel.
+    // depthWrite: false + polygonOffset → a folt a szint lapján látszik, nem "harcol" vele.
+    paint: COLORS.paint.map(
+      (color) =>
+        new MeshStandardMaterial({
+          color,
+          roughness: 0.25,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        }),
+    ),
   };
+  private splats: { mesh: Mesh; age: number }[] = []; // a még "növő" foltok
+  private splatCount = 0;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true });
@@ -91,6 +109,7 @@ export class GameRenderer {
   /** Új játéknál minden régi szintet eltávolítunk. */
   reset(game: Game) {
     for (const index of [...this.levelMeshes.keys()]) this.removeLevel(index);
+    this.splats = [];
     this.mats.ball.color.set(COLORS.ball);
     this.cameraY = platformTop(game.level);
   }
@@ -106,6 +125,7 @@ export class GameRenderer {
 
   render(game: Game, dt: number) {
     this.syncLevels(game);
+    this.animateSplats(dt);
 
     this.tower.rotation.y = game.rotation;
     this.ball.position.y = game.ballY;
@@ -166,10 +186,124 @@ export class GameRenderer {
     this.levelMeshes.delete(index);
   }
 
+  /**
+   * Festékfolt oda, ahol a labda épp a szinthez ért.
+   * A folt a szint csoportjába kerül, így a toronnyal együtt forog, és a szinttel együtt törlődik.
+   */
+  splat(game: Game, onDanger = false) {
+    const level = game.levels[game.level];
+    const group = this.levelMeshes.get(game.level);
+    if (!level || !group) return;
+
+    const a = game.ballLocalAngle();
+    const cx = BALL_DISTANCE * Math.sin(a);
+    const cz = BALL_DISTANCE * Math.cos(a);
+    const top = (onDanger ? PLATFORM_HEIGHT * 1.12 : PLATFORM_HEIGHT) / 2 + 0.005;
+
+    const mesh = new Mesh(splatGeometry(cx, cz, level.gap), pick(this.mats.paint));
+    mesh.position.set(cx, top, cz);
+    mesh.renderOrder = ++this.splatCount; // a későbbi folt az előzőre kerül (nem villognak)
+    group.add(mesh);
+    this.splats.push({ mesh, age: 0 });
+
+    // A 0. szinten végtelen pattanás lehet: legfeljebb 25 foltot tartunk meg szintenként
+    const own = group.children.filter((c) => c.userData.splat);
+    mesh.userData.splat = true;
+    if (own.length >= 25) {
+      group.remove(own[0]);
+      (own[0] as Mesh).geometry.dispose();
+    }
+  }
+
+  /** A friss foltok egy pillanat alatt "szétfröccsennek" (kicsiből nőnek a végső méretükre). */
+  private animateSplats(dt: number) {
+    for (const s of this.splats) {
+      s.age += dt;
+      const t = Math.min(1, s.age / SPLAT_GROW_TIME);
+      const k = 0.35 + 0.65 * (1 - (1 - t) ** 3); // gyorsan indul, lágyan áll meg
+      s.mesh.scale.set(k, 1, k);
+    }
+    this.splats = this.splats.filter((s) => s.age < SPLAT_GROW_TIME);
+  }
+
   dispose() {
     for (const index of [...this.levelMeshes.keys()]) this.removeLevel(index);
     this.renderer.dispose();
   }
+}
+
+const SPLAT_GROW_TIME = 0.15; // másodperc
+const SPLAT_SIZE = 0.42; // a fő paca átlagos sugara
+
+function pick<T>(list: T[]): T {
+  return list[Math.floor(Math.random() * list.length)];
+}
+
+/**
+ * Véletlen alakú festékfolt: egy szabálytalan fő paca + néhány kisebb csepp körülötte.
+ * Minden folt egy "legyező" (triangle fan): középpont + körben a szélső pontok.
+ * A pontok a folt közepéhez (cx, cz) képest relatívak, de úgy vágjuk őket,
+ * hogy ne lógjanak bele a lyukba, se a torony szélén túl.
+ */
+function splatGeometry(cx: number, cz: number, gap: Arc): BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+
+  // Egy pontot (folthoz képest relatív x, z) a szint tömör részére húz vissza
+  const clamp = (x: number, z: number): [number, number] => {
+    let wx = cx + x;
+    let wz = cz + z;
+    let r = Math.hypot(wx, wz);
+    let ang = Math.atan2(wx, wz); // (sin a, cos a) konvenció
+    if (arcContains(gap, ang)) {
+      // a lyuk közelebbi széléhez húzzuk
+      const toStart = norm(ang - gap.start);
+      const toEnd = norm(gap.start + gap.length - ang);
+      ang = toStart < toEnd ? gap.start - 0.01 : gap.start + gap.length + 0.01;
+    }
+    r = Math.min(TOWER_RADIUS - 0.04, Math.max(POLE_RADIUS, r));
+    wx = r * Math.sin(ang);
+    wz = r * Math.cos(ang);
+    return [wx - cx, wz - cz];
+  };
+
+  const blob = (ox: number, oz: number, size: number, points: number, spiky: boolean) => {
+    const center = positions.length / 3;
+    const [mx, mz] = clamp(ox, oz);
+    positions.push(mx, 0, mz);
+    const phase = Math.random() * TAU;
+    for (let i = 0; i < points; i++) {
+      const phi = (i / points) * TAU;
+      // hullámos perem + néhány kinyúló "fröccs" csúcs
+      let rad = size * (1 + 0.18 * Math.sin(3 * phi + phase) + 0.12 * Math.sin(7 * phi + phase * 2));
+      if (spiky && Math.random() < 0.18) rad *= 1.4 + Math.random() * 0.5;
+      const [x, z] = clamp(ox + rad * Math.cos(phi), oz + rad * Math.sin(phi));
+      positions.push(x, 0, z);
+    }
+    for (let i = 0; i < points; i++) {
+      // a sorrend miatt a háromszögek felfelé néznek
+      indices.push(center, center + 1 + ((i + 1) % points), center + 1 + i);
+    }
+  };
+
+  blob(0, 0, SPLAT_SIZE * (0.8 + Math.random() * 0.4), 28, true);
+
+  const drops = 3 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < drops; i++) {
+    const phi = Math.random() * TAU;
+    const dist = SPLAT_SIZE * (1.4 + Math.random() * 0.9);
+    const ox = dist * Math.cos(phi);
+    const oz = dist * Math.sin(phi);
+    // a lyuk fölé eső cseppeket kihagyjuk
+    if (arcContains(gap, Math.atan2(cx + ox, cz + oz))) continue;
+    blob(ox, oz, SPLAT_SIZE * (0.08 + Math.random() * 0.12), 10, false);
+  }
+
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 const BEVEL = 0.05; // lekerekített élek mérete
