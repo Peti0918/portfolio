@@ -15,6 +15,18 @@ export function mountGame(root: HTMLElement) {
   const finalEl = root.querySelector<HTMLElement>('[data-final]')!;
   const reasonEl = root.querySelector<HTMLElement>('[data-reason]')!;
   const restartBtn = root.querySelector<HTMLButtonElement>('[data-restart]')!;
+  const startEl = root.querySelector<HTMLElement>('[data-start]')!;
+  const startBtn = root.querySelector<HTMLButtonElement>('[data-startbtn]')!;
+
+  // Indításig csak kirajzoljuk a jelenetet, a játék nem fut
+  let started = false;
+  function start() {
+    if (started) return;
+    started = true;
+    startEl.hidden = true;
+    hintEl.hidden = false;
+    last = performance.now();
+  }
 
   const renderer = new GameRenderer(canvas);
   let game = newGame();
@@ -55,6 +67,13 @@ export function mountGame(root: HTMLElement) {
   const updateInput = () => game.setInput((keys.right ? 1 : 0) - (keys.left ? 1 : 0));
 
   window.addEventListener('keydown', (e) => {
+    if (!started) {
+      const startKeys = ['ArrowLeft', 'KeyA', 'ArrowRight', 'KeyD', 'Space', 'Enter'];
+      if (!startKeys.includes(e.code)) return;
+      e.preventDefault();
+      start();
+      if (e.code === 'Space' || e.code === 'Enter') return; // csak indít, nem forgat
+    }
     if (['ArrowLeft', 'KeyA'].includes(e.code)) keys.left = true;
     else if (['ArrowRight', 'KeyD'].includes(e.code)) keys.right = true;
     else if ((e.code === 'Space' || e.code === 'Enter') && game.status === 'dead') restart();
@@ -72,6 +91,7 @@ export function mountGame(root: HTMLElement) {
   // ---------- Egér / ujj húzás ----------
   let dragX: number | null = null;
   canvas.addEventListener('pointerdown', (e) => {
+    start();
     dragX = e.clientX;
     canvas.setPointerCapture(e.pointerId);
   });
@@ -85,6 +105,8 @@ export function mountGame(root: HTMLElement) {
   canvas.addEventListener('pointercancel', endDrag);
 
   restartBtn.addEventListener('click', restart);
+  startBtn.addEventListener('click', start);
+  startEl.addEventListener('pointerdown', start); // a kezdőképernyő bárhol kattintható
 
   // ---------- Játékciklus ----------
   let last = performance.now();
@@ -102,7 +124,7 @@ export function mountGame(root: HTMLElement) {
     const dt = Math.min(0.05, (now - last) / 1000); // max 50 ms lépés, hogy ne "teleportáljon"
     last = now;
     if (!paused) {
-      game.update(dt);
+      if (started) game.update(dt);
       renderer.render(game, dt);
     }
     requestAnimationFrame(loop);

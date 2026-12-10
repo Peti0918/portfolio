@@ -6,12 +6,14 @@ import {
   Color,
   CylinderGeometry,
   DirectionalLight,
+  ExtrudeGeometry,
   Fog,
   Group,
   Mesh,
   MeshStandardMaterial,
   PerspectiveCamera,
   Scene,
+  Shape,
   SphereGeometry,
   WebGLRenderer,
 } from 'three';
@@ -67,8 +69,9 @@ export class GameRenderer {
     this.scene.background = this.bg;
     this.scene.fog = new Fog(this.bg, 12, 34); // a távoli szintek beleolvadnak a háttérbe
 
-    this.scene.add(new AmbientLight('#ffffff', 0.9));
-    const sun = new DirectionalLight('#ffffff', 1.6);
+    // Kevesebb szórt fény + erősebb irányított fény = jobban elválnak a lapok (teteje, oldala)
+    this.scene.add(new AmbientLight('#ffffff', 0.55));
+    const sun = new DirectionalLight('#ffffff', 2.2);
     sun.position.set(4, 10, 8);
     this.scene.add(sun);
 
@@ -145,7 +148,8 @@ export class GameRenderer {
 
     // A piros zónák egy kicsit vastagabbak, így a szint "tetején" látszanak
     for (const d of level.dangers) {
-      group.add(new Mesh(wedge(d, PLATFORM_HEIGHT * 1.12), this.mats.danger));
+      // (és kicsit szélesebbek, hogy a külső faluk ne essen egybe a szintével → nem villog)
+      group.add(new Mesh(wedge(d, PLATFORM_HEIGHT * 1.12, TOWER_RADIUS + 0.03), this.mats.danger));
     }
 
     this.tower.add(group);
@@ -168,12 +172,45 @@ export class GameRenderer {
   }
 }
 
+const BEVEL = 0.05; // lekerekített élek mérete
+
 /**
- * Egy "tortaszelet" a szint ívéből.
- * A CylinderGeometry thetaStart/thetaLength paraméterei ugyanazt a szögkonvenciót
- * használják, mint a játék: egy `a` szögű pont helye (sin a, cos a).
+ * Egy minden oldalról zárt "tortaszelet" (körgyűrű-cikk) a szint ívéből.
+ * Lépések:
+ *  1. 2D-ben megrajzoljuk a körvonalát: külső ív oda, belső ív vissza.
+ *  2. Az ExtrudeGeometry "kihúzza" vastag lappá: így teteje, alja, íves oldalai
+ *     ÉS a vágásoknál sík oldalfalai is lesznek (a CylinderGeometry-nél ezek hiányoztak).
+ *  3. Elforgatjuk, hogy a lap vízszintes legyen.
+ * Szögkonvenció, mint a játékban: egy `a` szögű pont helye (sin a, cos a).
  */
-function wedge(arc: Arc, height: number): CylinderGeometry {
-  const segments = Math.max(6, Math.ceil((arc.length / TAU) * 64));
-  return new CylinderGeometry(TOWER_RADIUS, TOWER_RADIUS, height, segments, 1, false, arc.start, arc.length);
+function wedge(arc: Arc, height: number, outer = TOWER_RADIUS): ExtrudeGeometry {
+  const R = outer - BEVEL; // a lekerekítés kifelé nő, ezért eggyel beljebb rajzolunk
+  const r = POLE_RADIUS * 0.9; // kicsit belelóg az oszlopba, hogy ne legyen rés
+  const steps = Math.max(4, Math.ceil((arc.length / TAU) * 96));
+
+  // 2D pont: (x, y) = (R·sin a, −R·cos a); az elforgatás után ebből (R·sin a, ·, R·cos a) lesz
+  const shape = new Shape();
+  for (let i = 0; i <= steps; i++) {
+    const a = arc.start + (arc.length * i) / steps;
+    const p = [R * Math.sin(a), -R * Math.cos(a)] as const;
+    if (i === 0) shape.moveTo(p[0], p[1]);
+    else shape.lineTo(p[0], p[1]);
+  }
+  for (let i = steps; i >= 0; i--) {
+    const a = arc.start + (arc.length * i) / steps;
+    shape.lineTo(r * Math.sin(a), -r * Math.cos(a));
+  }
+
+  const depth = height - 2 * BEVEL;
+  const geo = new ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelSize: BEVEL,
+    bevelThickness: BEVEL,
+    bevelSegments: 2,
+    curveSegments: 1,
+  });
+  geo.rotateX(-Math.PI / 2); // a kihúzás iránya (z) felfelé (y) mutasson
+  geo.translate(0, -depth / 2, 0); // függőlegesen középre
+  return geo;
 }
