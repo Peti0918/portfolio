@@ -12,7 +12,6 @@
   --text-muted: #5b6070;
   --border: #e2e4ea;
   --accent: #d5b410;
-  --accent-hover: #e3da94;
   --accent-contrast: #ffffff;
 
   --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -34,7 +33,6 @@
   --text-muted: #9aa0b0;
   --border: #2a2e3a;
   --accent: #d5b410;
-  --accent-hover: #a5b4fc;
   --accent-contrast: #0f1117;
 
   color-scheme: dark;
@@ -164,9 +162,10 @@ img {
   border-color: var(--accent);
   color: var(--accent-contrast);
 }
+/* Rámutatáskor sem változik a színe (a .btn:hover szövegszínét itt felülírjuk) */
 .btn-primary:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  background: var(--accent);
+  border-color: var(--accent);
   color: var(--accent-contrast);
 }
 

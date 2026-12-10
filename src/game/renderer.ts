@@ -13,11 +13,13 @@ import {
   Fog,
   Group,
   Mesh,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
   PerspectiveCamera,
   Scene,
   Shape,
   SphereGeometry,
+  SRGBColorSpace,
   Vector3,
   WebGLRenderer,
 } from 'three';
@@ -41,10 +43,16 @@ const COLORS = {
   platform: '#e9dcae',
   pole: '#2b2622',
   danger: '#e0322b',
-  ball: '#d5b410',
   ballDead: '#e0322b',
   paint: ['#d5b410', '#c9a40c', '#e0c22a'],
 };
+
+// A labda a mélységgel egyre sötétebb: 0. szint = hófehér, BLACK_LEVEL = teljesen fekete.
+// Logaritmikus skála: minden nagyságrend (10 → 100 → 1000 ...) ugyanannyit sötétít.
+const BLACK_LEVEL = 100_000;
+export function darkness(level: number): number {
+  return Math.min(1, Math.log1p(Math.max(0, level)) / Math.log1p(BLACK_LEVEL));
+}
 
 const VISIBLE_ABOVE = 3; // ennyi szint látszik a labda fölött
 const VISIBLE_BELOW = 14; // és ennyi alatta
@@ -64,7 +72,8 @@ export class GameRenderer {
     platform: new MeshStandardMaterial({ color: COLORS.platform, roughness: 0.7 }),
     danger: new MeshStandardMaterial({ color: COLORS.danger, roughness: 0.5, emissive: '#5a0000' }),
     pole: new MeshStandardMaterial({ color: COLORS.pole, roughness: 0.9 }),
-    ball: new MeshStandardMaterial({ color: COLORS.ball, roughness: 0.35, metalness: 0.3 }),
+    // Physical anyag: ennél a fényvisszaverés (specularIntensity) külön állítható
+    ball: new MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.3, metalness: 0, specularIntensity: 1 }),
     // Festék: a labda színének pár árnyalata, fényes ("nedves") felülettel.
     // depthWrite: false + polygonOffset → a folt a szint lapján látszik, nem "harcol" vele.
     paint: COLORS.paint.map(
@@ -85,7 +94,8 @@ export class GameRenderer {
   private stains: { mesh: Mesh; age: number }[] = []; // a még szétfutó foltok
   private drops: Drop[] = []; // a levegőben lévő cseppek
   private splatCount = 0;
-  private squash = 0; // a labda összenyomódása (1 = becsapódás pillanata, 0 = gömb)
+  private squash = 0;
+  private ballDark = 0; // a labda sötétsége (0 = fehér, 1 = fekete) // a labda összenyomódása (1 = becsapódás pillanata, 0 = gömb)
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true });
@@ -119,7 +129,8 @@ export class GameRenderer {
     this.stains = [];
     this.drops = [];
     this.squash = 0;
-    this.mats.ball.color.set(COLORS.ball);
+    this.ballDark = darkness(game.level);
+    this.paintBall();
     this.cameraY = platformTop(game.level);
   }
 
@@ -143,6 +154,11 @@ export class GameRenderer {
     this.ball.scale.set(sxz, sy, sxz);
     this.ball.position.y = game.ballY - BALL_RADIUS * (1 - sy);
     if (game.status === 'dead') this.mats.ball.color.set(COLORS.ballDead);
+    else {
+      // lágyan követi a mélységet (ha sok szintet esel egyszerre, ne ugorjon)
+      this.ballDark += (darkness(game.level) - this.ballDark) * Math.min(1, dt * 3);
+      this.paintBall();
+    }
 
     // A kamera lágyan követi az aktuális szintet
     const targetY = platformTop(game.level);
@@ -156,6 +172,19 @@ export class GameRenderer {
     (this.scene.fog as Fog).color.copy(this.bg);
 
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /**
+   * A labda színe és anyaga a sötétség szerint.
+   * Fehérből szürkén át feketébe; közben egyre mattabb és egyre kevésbé veri vissza a fényt.
+   * Teljesen fekete + nulla fényvisszaverés = semmi árnyalás: lapos, "2D-s" fekete korong.
+   */
+  private paintBall() {
+    const d = this.ballDark;
+    const v = 1 - d;
+    this.mats.ball.color.setRGB(v, v, v, SRGBColorSpace); // sRGB: a szemnek egyenletes szürkeskála
+    this.mats.ball.roughness = 0.3 + 0.7 * d;
+    this.mats.ball.specularIntensity = 1 - d;
   }
 
   /** Csak a labda közelében lévő szinteket tartjuk meg a jelenetben. */
@@ -205,6 +234,7 @@ export class GameRenderer {
    * A folt a szint csoportjába kerül, így a toronnyal együtt forog, és a szinttel együtt törlődik.
    */
   splat(game: Game, onDanger = false) {
+    this.squash = 1; // a labda becsapódáskor kicsit összenyomódik (festék nélkül is)
     const level = game.levels[game.level];
     const group = this.levelMeshes.get(game.level);
     if (!level || !group) return;
@@ -216,11 +246,14 @@ export class GameRenderer {
     const colorIndex = Math.floor(Math.random() * COLORS.paint.length);
 
     // 1. A fő paca, "ujjakkal" (kinyúló fröccscsíkokkal)
-    const main = SPLAT_SIZE * (0.85 + Math.random() * 0.3);
+    // A festék a mélységgel fogy (ugyanazon a skálán, ahogy a labda sötétedik)
+    const paint = 1 - darkness(game.level);
+    if (paint < 0.02) return;
+    const main = SPLAT_SIZE * paint * (0.85 + Math.random() * 0.3);
     this.addStain(group, cx, cz, top, colorIndex, splatGeometry(cx, cz, level, main, { points: 48, fingers: 7 }));
 
     // 2. Szétrepülő cseppek: a legtöbb lassú és közeli, néhány gyors és messzire jut
-    const count = 14 + Math.floor(Math.random() * 9);
+    const count = Math.round((14 + Math.random() * 9) * paint);
     for (let i = 0; i < count; i++) {
       const phi = Math.random() * TAU;
       const speed = 0.8 + Math.random() ** 2 * 3.8; // vízszintes sebesség
@@ -238,9 +271,6 @@ export class GameRenderer {
         vel: new Vector3(Math.cos(phi) * speed, 1.2 + Math.random() * 2.6, Math.sin(phi) * speed),
       });
     }
-
-    // 3. A labda becsapódáskor kicsit összenyomódik
-    this.squash = 1;
   }
 
   /** Egy folt (fő paca vagy csepp nyoma) hozzáadása a szinthez. */
