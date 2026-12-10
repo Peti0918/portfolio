@@ -4,7 +4,7 @@ summary: "TODO: 1-2 mondatos leírás."
 tags: ["Astro", "TypeScript", "Cloudflare Workers"]
 status: "fejlesztés alatt"
 order: 4
-draft: true # ha megírtad, töröld ezt a sort (vagy írd át false-ra)
+draft: true
 ---
 
 ## Miről szól?

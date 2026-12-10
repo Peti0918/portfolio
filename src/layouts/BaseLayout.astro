@@ -2,6 +2,7 @@
 // A közös oldalkeret: <head>, fejléc, tartalom, lábléc.
 // Minden oldal ebbe kerül bele, a saját tartalma a <slot /> helyére.
 import '../styles/global.css';
+import { Font } from 'astro:assets';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import { SITE } from '../consts';
@@ -23,6 +24,8 @@ const fullTitle = title ? `${title} | ${SITE.name}` : SITE.title;
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Az egyedi betűtípus betöltése (preload: a böngésző rögtön elkezdi letölteni) -->
+    <Font cssVariable="--font-display" preload />
 
     <!--
       A témát még a megjelenés ELŐTT beállítjuk, különben betöltéskor
