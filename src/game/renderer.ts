@@ -1,0 +1,179 @@
+// A játék 3D megjelenítése Three.js-szel.
+// Csak kirajzolja a Game állapotát, a szabályokba nem szól bele.
+
+import {
+  AmbientLight,
+  Color,
+  CylinderGeometry,
+  DirectionalLight,
+  Fog,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  Scene,
+  SphereGeometry,
+  WebGLRenderer,
+} from 'three';
+import {
+  BALL_DISTANCE,
+  BALL_RADIUS,
+  LEVEL_SPACING,
+  PLATFORM_HEIGHT,
+  POLE_RADIUS,
+  TOWER_RADIUS,
+} from './config';
+import { platformTop, type Game } from './game';
+import { TAU, type Arc, type LevelData } from './levels';
+
+// Színek: lefelé haladva a háttér egyre vörösebb ("Falling to Hell")
+const BG_TOP = new Color('#15120f');
+const BG_HELL = new Color('#4a0d08');
+const HELL_DEPTH = 150; // ennyi szint után éri el a legvörösebb árnyalatot
+
+const COLORS = {
+  platform: '#e9dcae',
+  pole: '#2b2622',
+  danger: '#e0322b',
+  ball: '#d5b410',
+  ballDead: '#e0322b',
+};
+
+const VISIBLE_ABOVE = 3; // ennyi szint látszik a labda fölött
+const VISIBLE_BELOW = 14; // és ennyi alatta
+
+export class GameRenderer {
+  private renderer: WebGLRenderer;
+  private scene = new Scene();
+  private camera = new PerspectiveCamera(45, 1, 0.1, 100);
+  private tower = new Group(); // ez forog
+  private pole: Mesh;
+  private ball: Mesh;
+  private levelMeshes = new Map<number, Group>();
+  private cameraY = 0;
+  private bg = BG_TOP.clone();
+
+  private mats = {
+    platform: new MeshStandardMaterial({ color: COLORS.platform, roughness: 0.7 }),
+    danger: new MeshStandardMaterial({ color: COLORS.danger, roughness: 0.5, emissive: '#5a0000' }),
+    pole: new MeshStandardMaterial({ color: COLORS.pole, roughness: 0.9 }),
+    ball: new MeshStandardMaterial({ color: COLORS.ball, roughness: 0.35, metalness: 0.3 }),
+  };
+
+  constructor(private canvas: HTMLCanvasElement) {
+    this.renderer = new WebGLRenderer({ canvas, antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+    this.scene.background = this.bg;
+    this.scene.fog = new Fog(this.bg, 12, 34); // a távoli szintek beleolvadnak a háttérbe
+
+    this.scene.add(new AmbientLight('#ffffff', 0.9));
+    const sun = new DirectionalLight('#ffffff', 1.6);
+    sun.position.set(4, 10, 8);
+    this.scene.add(sun);
+
+    // Az oszlop nem forog és a kamerával együtt mozog (végtelennek tűnik)
+    this.pole = new Mesh(new CylinderGeometry(POLE_RADIUS, POLE_RADIUS, 80, 24), this.mats.pole);
+    this.scene.add(this.pole);
+    this.scene.add(this.tower);
+
+    // A labda a világban mindig a 0 szögnél van: (sin 0, cos 0) · távolság = (0, 0, d)
+    this.ball = new Mesh(new SphereGeometry(BALL_RADIUS, 24, 16), this.mats.ball);
+    this.ball.position.set(0, 0, BALL_DISTANCE);
+    this.scene.add(this.ball);
+
+    this.resize();
+  }
+
+  /** Új játéknál minden régi szintet eltávolítunk. */
+  reset(game: Game) {
+    for (const index of [...this.levelMeshes.keys()]) this.removeLevel(index);
+    this.mats.ball.color.set(COLORS.ball);
+    this.cameraY = platformTop(game.level);
+  }
+
+  resize() {
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    if (w === 0 || h === 0) return;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  render(game: Game, dt: number) {
+    this.syncLevels(game);
+
+    this.tower.rotation.y = game.rotation;
+    this.ball.position.y = game.ballY;
+    if (game.status === 'dead') this.mats.ball.color.set(COLORS.ballDead);
+
+    // A kamera lágyan követi az aktuális szintet
+    const targetY = platformTop(game.level);
+    this.cameraY += (targetY - this.cameraY) * Math.min(1, dt * 6);
+    this.camera.position.set(0, this.cameraY + 5, 9);
+    this.camera.lookAt(0, this.cameraY - 1.5, 0);
+    this.pole.position.y = this.cameraY - 20;
+
+    // Háttérszín a mélység szerint
+    this.bg.copy(BG_TOP).lerp(BG_HELL, Math.min(1, game.level / HELL_DEPTH));
+    (this.scene.fog as Fog).color.copy(this.bg);
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Csak a labda közelében lévő szinteket tartjuk meg a jelenetben. */
+  private syncLevels(game: Game) {
+    const from = Math.max(0, game.level - VISIBLE_ABOVE);
+    const to = Math.min(game.levels.length - 1, game.level + VISIBLE_BELOW);
+
+    for (const index of [...this.levelMeshes.keys()]) {
+      if (index < from || index > to) this.removeLevel(index);
+    }
+    for (let i = from; i <= to; i++) {
+      if (!this.levelMeshes.has(i)) this.addLevel(game.levels[i]);
+    }
+  }
+
+  private addLevel(level: LevelData) {
+    const group = new Group();
+    group.position.y = -level.index * LEVEL_SPACING;
+
+    // A szint maga: a teljes kör a lyuk nélkül
+    const solid: Arc = { start: level.gap.start + level.gap.length, length: TAU - level.gap.length };
+    group.add(new Mesh(wedge(solid, PLATFORM_HEIGHT), this.mats.platform));
+
+    // A piros zónák egy kicsit vastagabbak, így a szint "tetején" látszanak
+    for (const d of level.dangers) {
+      group.add(new Mesh(wedge(d, PLATFORM_HEIGHT * 1.12), this.mats.danger));
+    }
+
+    this.tower.add(group);
+    this.levelMeshes.set(level.index, group);
+  }
+
+  private removeLevel(index: number) {
+    const group = this.levelMeshes.get(index);
+    if (!group) return;
+    this.tower.remove(group);
+    group.traverse((obj) => {
+      if (obj instanceof Mesh) obj.geometry.dispose(); // a GPU memóriát is felszabadítjuk
+    });
+    this.levelMeshes.delete(index);
+  }
+
+  dispose() {
+    for (const index of [...this.levelMeshes.keys()]) this.removeLevel(index);
+    this.renderer.dispose();
+  }
+}
+
+/**
+ * Egy "tortaszelet" a szint ívéből.
+ * A CylinderGeometry thetaStart/thetaLength paraméterei ugyanazt a szögkonvenciót
+ * használják, mint a játék: egy `a` szögű pont helye (sin a, cos a).
+ */
+function wedge(arc: Arc, height: number): CylinderGeometry {
+  const segments = Math.max(6, Math.ceil((arc.length / TAU) * 64));
+  return new CylinderGeometry(TOWER_RADIUS, TOWER_RADIUS, height, segments, 1, false, arc.start, arc.length);
+}

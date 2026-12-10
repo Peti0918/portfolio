@@ -1,11 +1,141 @@
 ---
-// IDEIGLENES: a következő lépésekben ezt az oldalt rendesen megírjuk.
+// JÁTÉK ( /jatek ): Falling to Hell
+// A játék kódja a src/game mappában van; itt csak a felület és a betöltés.
 import BaseLayout from '../layouts/BaseLayout.astro';
 ---
 
-<BaseLayout title="Játék">
-  <section class="container">
-    <h1>Játék</h1>
-    <p>Hamarosan…</p>
+<BaseLayout title="Falling to Hell" description="Böngészős 3D ügyességi játék: juss le minél mélyebbre a toronyban!">
+  <section class="container page">
+    <header>
+      <p class="label">Játék · fejlesztés alatt</p>
+      <h1>Falling to Hell</h1>
+      <p class="intro">
+        Forgasd a tornyot, és juttasd le a labdát minél mélyebbre! Minden szinten csak <strong>egy pattanásnyi</strong>
+        időd van, a második pattanásnál vége. A <span class="red">piros zónák</span> azonnal végeznek veled.
+      </p>
+    </header>
+
+    <div class="game" id="game">
+      <canvas tabindex="0" aria-label="Falling to Hell játéktér"></canvas>
+
+      <div class="hud" aria-live="polite">
+        <span>Szint: <strong data-score>0</strong></span>
+        <span>Rekord: <strong data-best>0</strong></span>
+      </div>
+
+      <p class="hint" data-hint>← → / A D vagy húzd: forgasd a tornyot</p>
+
+      <div class="gameover" data-gameover hidden>
+        <h2>Vége!</h2>
+        <p data-reason></p>
+        <p class="final">Szint: <strong data-final>0</strong></p>
+        <button class="btn btn-primary" type="button" data-restart>Újra (Enter)</button>
+      </div>
+    </div>
   </section>
 </BaseLayout>
+
+<style>
+  .page {
+    padding-top: 2.5rem;
+  }
+  .label {
+    margin: 0;
+    font-family: var(--font-mono);
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-size: 0.85rem;
+  }
+  h1 {
+    margin: 0.25rem 0 0.75rem;
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: clamp(2.2rem, 6vw, 3.2rem);
+  }
+  .intro {
+    max-width: 44rem;
+    color: var(--text-muted);
+  }
+  .red {
+    color: #e0322b;
+    font-weight: 600;
+  }
+
+  /* ---------- Játéktér ---------- */
+  .game {
+    position: relative;
+    margin-top: 1.5rem;
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: #15120f;
+  }
+  canvas {
+    display: block;
+    width: 100%;
+    height: min(75vh, 680px);
+    touch-action: none; /* mobilon a húzás a tornyot forgatja, nem görget */
+    outline: none;
+    cursor: grab;
+  }
+  canvas:active {
+    cursor: grabbing;
+  }
+
+  .hud {
+    position: absolute;
+    top: 0.75rem;
+    left: 1rem;
+    right: 1rem;
+    display: flex;
+    justify-content: space-between;
+    color: #f3ead0;
+    font-family: var(--font-mono);
+    font-size: 1.1rem;
+    pointer-events: none;
+  }
+
+  .hint {
+    position: absolute;
+    bottom: 1rem;
+    left: 0;
+    right: 0;
+    margin: 0;
+    text-align: center;
+    color: #f3ead0;
+    opacity: 0.8;
+    font-size: 0.95rem;
+    pointer-events: none;
+  }
+
+  .gameover {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    background: rgba(10, 4, 3, 0.72);
+    color: #f3ead0;
+    text-align: center;
+  }
+  .gameover[hidden] {
+    display: none;
+  }
+  .gameover h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 2.5rem;
+  }
+  .final {
+    font-size: 1.3rem;
+  }
+</style>
+
+<script>
+  import { mountGame } from '../game/main';
+
+  const root = document.getElementById('game');
+  if (root) mountGame(root);
+</script>

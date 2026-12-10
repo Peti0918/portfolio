@@ -1,0 +1,111 @@
+// Összeköti a játéklogikát, a megjelenítést, az irányítást és a felületet (pontszám, újrakezdés).
+
+import { DRAG_SENSITIVITY } from './config';
+import { Game } from './game';
+import { GameRenderer } from './renderer';
+
+const BEST_KEY = 'fth-best'; // a helyi rekord kulcsa a localStorage-ban
+
+export function mountGame(root: HTMLElement) {
+  const canvas = root.querySelector<HTMLCanvasElement>('canvas')!;
+  const scoreEl = root.querySelector<HTMLElement>('[data-score]')!;
+  const bestEl = root.querySelector<HTMLElement>('[data-best]')!;
+  const hintEl = root.querySelector<HTMLElement>('[data-hint]')!;
+  const overEl = root.querySelector<HTMLElement>('[data-gameover]')!;
+  const finalEl = root.querySelector<HTMLElement>('[data-final]')!;
+  const reasonEl = root.querySelector<HTMLElement>('[data-reason]')!;
+  const restartBtn = root.querySelector<HTMLButtonElement>('[data-restart]')!;
+
+  const renderer = new GameRenderer(canvas);
+  let game = newGame();
+  let best = Number(localStorage.getItem(BEST_KEY) ?? 0);
+  bestEl.textContent = String(best);
+
+  function newGame() {
+    const g = new Game();
+    g.onLevelPassed = (level) => {
+      scoreEl.textContent = String(level);
+      hintEl.hidden = true;
+    };
+    g.onDeath = (reason) => {
+      if (g.score > best) {
+        best = g.score;
+        localStorage.setItem(BEST_KEY, String(best));
+        bestEl.textContent = String(best);
+      }
+      finalEl.textContent = String(g.score);
+      reasonEl.textContent = reason === 'danger' ? 'Piros zónára estél.' : 'Kétszer pattantál ugyanazon a szinten.';
+      overEl.hidden = false;
+      restartBtn.focus();
+    };
+    return g;
+  }
+
+  function restart() {
+    game = newGame();
+    renderer.reset(game);
+    scoreEl.textContent = '0';
+    hintEl.hidden = false;
+    overEl.hidden = true;
+    canvas.focus();
+  }
+
+  // ---------- Billentyűzet ----------
+  const keys = { left: false, right: false };
+  const updateInput = () => game.setInput((keys.right ? 1 : 0) - (keys.left ? 1 : 0));
+
+  window.addEventListener('keydown', (e) => {
+    if (['ArrowLeft', 'KeyA'].includes(e.code)) keys.left = true;
+    else if (['ArrowRight', 'KeyD'].includes(e.code)) keys.right = true;
+    else if ((e.code === 'Space' || e.code === 'Enter') && game.status === 'dead') restart();
+    else return;
+    e.preventDefault(); // a nyilak és a szóköz ne görgessék az oldalt
+    updateInput();
+  });
+  window.addEventListener('keyup', (e) => {
+    if (['ArrowLeft', 'KeyA'].includes(e.code)) keys.left = false;
+    else if (['ArrowRight', 'KeyD'].includes(e.code)) keys.right = false;
+    else return;
+    updateInput();
+  });
+
+  // ---------- Egér / ujj húzás ----------
+  let dragX: number | null = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    dragX = e.clientX;
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (dragX === null) return;
+    game.rotateBy((e.clientX - dragX) * DRAG_SENSITIVITY); // a torony követi az ujjat
+    dragX = e.clientX;
+  });
+  const endDrag = () => (dragX = null);
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
+  restartBtn.addEventListener('click', restart);
+
+  // ---------- Játékciklus ----------
+  let last = performance.now();
+  let paused = false;
+
+  // Ha másik fülre váltasz, a játék megáll (és nem ugrik nagyot visszatéréskor)
+  document.addEventListener('visibilitychange', () => {
+    paused = document.hidden;
+    last = performance.now();
+  });
+
+  new ResizeObserver(() => renderer.resize()).observe(canvas);
+
+  function loop(now: number) {
+    const dt = Math.min(0.05, (now - last) / 1000); // max 50 ms lépés, hogy ne "teleportáljon"
+    last = now;
+    if (!paused) {
+      game.update(dt);
+      renderer.render(game, dt);
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
