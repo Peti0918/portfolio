@@ -55,9 +55,10 @@ const ROCK_COLOR = '#f2edea'; // a csúcsszínek ezt sötétítik/világosítjá
 const VEIN_CHANCE = 0.9;
 const VEIN_TOP = new Color('#ff0000'); // ez nem gyökér, nem tudjuk mi ez valójában.
 const VEIN_DEEP = new Color('#8c0000'); // sötétebb, vér szín
-// "A gyökerek követnek minket": közös gyökérfront, ami a labda alatti szint felé kúszik.
-// Minden kövön eddig a magasságig nő le az ér. Ekkora sebességgel zárkózik fel (1/mp, kb. 0,5 mp késés):
-const ROOT_FOLLOW = 2;
+// "A gyökerek követnek minket": közös gyökérfront, ami a labda alá kúszik.
+// Minden kövön eddig a magasságig nő le az ér.
+export const ROOT_LEAD_LEVELS = 3; // ennyi szinttel a labda alá nyúlnak a gyökerek (kicsit előtte járnak)
+const ROOT_FOLLOW = 2; // ekkora sebességgel zárkózik fel a front (nagyobb = szorosabb követés)
 
 type Kind = 'stalactite' | 'stalagmite' | 'column';
 
