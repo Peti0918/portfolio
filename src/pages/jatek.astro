@@ -15,7 +15,17 @@ import BaseLayout from '../layouts/BaseLayout.astro';
       <span>Rekord: <strong data-best>0</strong></span>
     </div>
 
-    <button class="mute" type="button" data-mute aria-label="Hang némítása (M)">🔊</button>
+    <!-- Hang be/ki: ugyanolyan vonalas ikonok, mint a fejléc nap/hold ikonja -->
+    <button class="mute" type="button" data-mute aria-label="Hang némítása (M)">
+      <svg class="icon-sound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M11 5 6 9H2v6h4l5 4V5z"></path>
+        <path d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+      </svg>
+      <svg class="icon-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M11 5 6 9H2v6h4l5 4V5z"></path>
+        <path d="m23 9-6 6M17 9l6 6"></path>
+      </svg>
+    </button>
 
     <p class="hint" data-hint hidden>← → / A D vagy húzd: forgasd a tornyot</p>
 
@@ -102,16 +112,24 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     right: 1rem;
     bottom: 1rem;
     z-index: 2; /* a kezdőképernyő fölött is kattintható */
-    width: 2.75rem;
-    height: 2.75rem;
+    display: inline-flex;
+    padding: 0.25rem;
     border: none;
-    border-radius: 50%;
-    background: rgba(0, 0, 0, 0.35);
-    font-size: 1.3rem;
+    background: none; /* nincs gomb-kinézet, csak az ikon, mint a fejlécben */
+    color: #f3ead0;
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.8)); /* világos háttér előtt is látszódjon */
     cursor: pointer;
   }
-  .mute:hover {
-    background: rgba(0, 0, 0, 0.55);
+  .mute svg {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+  .mute .icon-muted,
+  .mute[data-muted] .icon-sound {
+    display: none;
+  }
+  .mute[data-muted] .icon-muted {
+    display: block;
   }
 
   .hint {

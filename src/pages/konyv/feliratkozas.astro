@@ -1,0 +1,111 @@
+---
+// FELIRATKOZÁS ( /konyv/feliratkozas )
+// Az /rss.xml nyers XML, amit RSS-olvasó programoknak szánunk, nem embereknek.
+// Ez az oldal elmagyarázza, mi az RSS, és egy kattintással fel lehet iratkozni.
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { BOOK } from '../../consts';
+
+const feedUrl = new URL('/rss.xml', Astro.site).href;
+const enc = encodeURIComponent(feedUrl);
+const readers = [
+  { name: 'Feedly', href: `https://feedly.com/i/subscription/feed/${enc}` },
+  { name: 'Inoreader', href: `https://www.inoreader.com/?add_feed=${enc}` },
+];
+---
+
+<BaseLayout title={`Feliratkozás – ${BOOK.title}`} description={`Értesítés a ${BOOK.title} új fejezeteiről RSS-en keresztül.`}>
+  <section class="container sub">
+    <p class="label">Könyv · Feliratkozás</p>
+    <h1>Értesülj az új fejezetekről</h1>
+
+    <p class="lead">
+      Az <strong>RSS</strong> egy ingyenes, regisztráció nélküli hírcsatorna: egy RSS-olvasó alkalmazás figyeli
+      helyetted az oldalt, és szól, ha megjelenik a <em>{BOOK.title}</em> új fejezete. Nincs e-mail, nincs reklám.
+    </p>
+
+    <h2>1. Feliratkozás egy kattintással</h2>
+    <div class="buttons">
+      {
+        readers.map((r) => (
+          <a class="btn btn-primary" href={r.href} target="_blank" rel="noopener">
+            {r.name} ↗
+          </a>
+        ))
+      }
+    </div>
+
+    <h2>2. Vagy másold be a címet a saját olvasódba</h2>
+    <div class="copy">
+      <code data-feed>{feedUrl}</code>
+      <button class="btn" type="button" data-copy>Másolás</button>
+    </div>
+
+    <h2>Nincs RSS-olvasód?</h2>
+    <p>
+      Ha van Royal Road fiókod, ott is követheted a történetet: <a href={BOOK.royalroad} target="_blank" rel="noopener"
+        >{BOOK.title} a Royal Roadon ↗</a
+      >
+    </p>
+
+    <p><a href="/konyv">← Vissza a fejezetekhez</a></p>
+  </section>
+</BaseLayout>
+
+<style>
+  .sub {
+    max-width: 44rem;
+    padding-block: 3rem 4rem;
+  }
+  .label {
+    margin: 0;
+    font-family: var(--font-mono);
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-size: 0.85rem;
+  }
+  h1 {
+    margin: 0.25rem 0 1rem;
+  }
+  h2 {
+    margin-top: 2.25rem;
+    font-size: 1.2rem;
+  }
+  .lead {
+    color: var(--text-muted);
+    font-size: 1.1rem;
+  }
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+  .copy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .copy code {
+    padding: 0.55rem 0.8rem;
+    border-radius: var(--radius);
+    background: var(--bg-soft);
+    user-select: all; /* egy kattintással kijelölhető */
+    overflow-wrap: anywhere;
+  }
+</style>
+
+<script>
+  // Másolás a vágólapra; a gomb felirata rövid időre visszajelez
+  const btn = document.querySelector<HTMLButtonElement>('[data-copy]');
+  const url = document.querySelector<HTMLElement>('[data-feed]')?.textContent ?? '';
+  btn?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      btn.textContent = 'Kimásolva ✓';
+    } catch {
+      btn.textContent = 'Jelöld ki és másold (Ctrl+C)';
+    }
+    setTimeout(() => (btn.textContent = 'Másolás'), 2000);
+  });
+</script>

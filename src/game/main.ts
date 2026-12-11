@@ -24,7 +24,7 @@ export function mountGame(root: HTMLElement) {
   // ---------- Hang ----------
   const sound = new Sound();
   const showMute = () => {
-    muteBtn.textContent = sound.muted ? '🔇' : '🔊';
+    muteBtn.toggleAttribute('data-muted', sound.muted); // a CSS ez alapján mutatja a megfelelő ikont
     muteBtn.setAttribute('aria-label', sound.muted ? 'Hang bekapcsolása (M)' : 'Hang némítása (M)');
   };
   showMute();
