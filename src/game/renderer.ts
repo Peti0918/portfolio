@@ -30,6 +30,7 @@ import {
   PLATFORM_HEIGHT,
   POLE_RADIUS,
   TOWER_RADIUS,
+  EDGE_RADIUS,
 } from './config';
 import { CaveLayer, ROOT_LEAD_LEVELS } from './cave';
 import { platformTop, type Game } from './game';
@@ -137,7 +138,9 @@ export class GameRenderer {
     this.syncLevels(game);
     this.animatePaint(dt);
 
-    this.tower.rotation.y = game.rotation;
+    // A kamera mindig a labda mögött van: ha a labda oldalra gurul/pattan, a tornyot fordítjuk
+    // ellenkező irányba ugyanennyivel – így a labda a kép közepén marad
+    this.tower.rotation.y = game.rotation - game.ballAngle;
     // Összenyomódás: laposabb és szélesebb lesz, az alja közben a szinten marad
     const sy = 1 - 0.32 * this.squash;
     const sxz = 1 + 0.2 * this.squash;
@@ -233,7 +236,14 @@ export class GameRenderer {
     const group = this.levelMeshes.get(game.level);
     if (!level || !group) return;
 
-    const a = game.ballLocalAngle();
+    let a = game.ballLocalAngle();
+    // Ha a lyuk szélének csapódott (a közepe a lyuk fölött van), a folt a szél tömör oldalára kerül,
+    // onnan pedig magától lefolyik a vágás falára
+    const gap = level.gap;
+    if (arcContains(gap, a)) {
+      const nearStart = norm(a - gap.start) < norm(gap.start + gap.length - a);
+      a = nearStart ? gap.start - 0.04 : gap.start + gap.length + 0.04;
+    }
     const cx = BALL_DISTANCE * Math.sin(a);
     const cz = BALL_DISTANCE * Math.cos(a);
     const top = surfaceTop(level, a);
@@ -414,7 +424,7 @@ interface BlobOptions {
   stretch?: number; // mennyire nyúljon el abba az irányba
 }
 
-const BEVEL = 0.05; // a szintek lekerekített éleinek mérete
+const BEVEL = EDGE_RADIUS; // a szintek lekerekített éleinek mérete (a fizika is ezzel számol)
 
 type Vec2 = [number, number];
 

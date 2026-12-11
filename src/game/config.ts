@@ -6,6 +6,7 @@ export const TOWER_RADIUS = 2.4; // a szintek külső sugara
 export const POLE_RADIUS = 0.7; // a középső oszlop sugara
 export const PLATFORM_HEIGHT = 0.35; // egy szint vastagsága
 export const LEVEL_SPACING = 3.2; // két szint távolsága
+export const EDGE_RADIUS = 0.05; // a szintek lekerekített éleinek sugara (a fizika és a 3D modell is ezt használja)
 
 // --- Labda ---
 export const BALL_RADIUS = 0.28;

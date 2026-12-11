@@ -2,9 +2,10 @@
 // Nem tud semmit a megjelenítésről (Three.js) – ettől tesztelhető és cserélhető.
 
 import {
-  BALL_HALF_ANGLE,
+  BALL_DISTANCE,
   BALL_RADIUS,
   BOUNCE_HEIGHT,
+  EDGE_RADIUS,
   LEVEL_SPACING,
   PLATFORM_HEIGHT,
   ROT_ACCEL,
@@ -20,8 +21,16 @@ export type DeathReason = 'danger';
 // ---------- Labda fizika ----------
 const GRAVITY = 22; // gravitációs gyorsulás (egység/s²), minden szinten ugyanaz
 const RESTITUTION = 0.6; // visszapattanási tényező: pattanáskor a sebesség ennyied része marad meg
+// A lyuk függőleges fala nem rugóz, csak tolja a labdát: különben a mozgó fal "ellőné" a labdát,
+// gyorsabbra, mint amilyen gyorsan maga a fal mozog (ettől rángatózott a torony)
+const WALL_RESTITUTION = 0.1;
 const REST_SPEED = 1; // ha a visszapattanás ennél lassabb, a labda megáll (különben végtelen sok apró pattanás lenne)
 const IMPACT_REF = 12; // ekkora becsapódási sebesség számít "teljes erejűnek" (kb. egy szintnyi esés)
+const GROUND_FRICTION = 4; // a szinten guruló/csúszó labdát ennyivel fékezi (egység/s²)
+// Ha a torony a képen pörög (pl. a labdát meglökte a fal), és a játékos a pörgéssel ELLENTÉTES nyilat nyom,
+// a pörgés azonnal megáll. Ennél lassabb (rad/mp) látszó pörgésnél nem avatkozunk be.
+const SPIN_STOP_MIN = 0;
+const SUBSTEP = 1 / 240; // a fizikát ilyen apró lépésekben számoljuk, hogy a labda ne "ugorjon át" semmin
 const LEVELS_AHEAD = 20; // ennyi szintet generálunk előre
 const GOD_MAX_FALL = LEVEL_SPACING * 6; // God módban legfeljebb ~6 szint/másodperc (hogy követni lehessen)
 
@@ -52,7 +61,12 @@ export class Game {
   private dragDelta = 0; // egér / ujj húzásból összegyűlt elforgatás
 
   ballY: number; // a labda középpontjának magassága
+  /** A labda szöge a világban (a torony tengelye körül). 0 = a kamera előtt. */
+  ballAngle = 0;
   private ballVy = 0;
+  private ballVx = 0; // oldalirányú sebesség a torony körül (ívhossz / mp)
+  private rotStepVel = 0; // a torony pillanatnyi szögsebessége (húzással együtt) – a falak ennyivel mozognak
+  private steer = 0; // merre forgat éppen a játékos (−1, 0, 1): nyíl vagy húzás iránya
 
   readonly levels: LevelData[] = [];
   private rng: Rng;
@@ -95,19 +109,27 @@ export class Game {
 
   /** A labda helyzete a torony saját koordinátarendszerében (szög). */
   ballLocalAngle(): number {
-    // A labda a világban mindig a 0 szögnél van; a torony θ-val elfordult,
-    // így a toronyhoz képest a -θ szögnél van.
-    return norm(-this.rotation);
+    // A torony θ-val elfordult, a labda a világban β szögnél van → a toronyhoz képest β − θ.
+    return norm(this.ballAngle - this.rotation);
   }
 
   update(dt: number) {
     if (this.status !== 'playing') return;
-    this.updateRotation(dt);
-    this.updateBall(dt);
+    const turn = this.updateRotationSpeed(dt); // ennyit fordul a torony ebben a képkockában
+
+    // A forgatást és a labdát együtt, apró lépésekben léptetjük: így a gyorsan mozgó fal
+    // vagy a gyorsan eső labda sem tud "átugrani" egymáson
+    const steps = Math.max(1, Math.ceil(dt / SUBSTEP));
+    const h = dt / steps;
+    this.rotStepVel = turn / dt;
+    for (let i = 0; i < steps && this.status === 'playing'; i++) {
+      this.rotation += this.rotStepVel * h; // (ha az ellenkormányzás megállítja, itt is megáll)
+      this.stepBall(h);
+    }
   }
 
-  private updateRotation(dt: number) {
-    // Folyamatos forgatás gyorsulással: a sebesség a cél felé közelít
+  /** Folyamatos forgatás gyorsulással; visszaadja, mennyit fordul a torony `dt` alatt. */
+  private updateRotationSpeed(dt: number): number {
     const targetVel = this.input * ROT_MAX_SPEED;
     // Gyorsításnál ROT_ACCEL, fékezésnél (elengedés vagy irányváltás) az erősebb ROT_BRAKE
     const braking = this.input === 0 || Math.sign(this.input) !== Math.sign(this.rotVelocity);
@@ -115,70 +137,146 @@ export class Game {
     const diff = targetVel - this.rotVelocity;
     this.rotVelocity += Math.max(-maxChange, Math.min(maxChange, diff));
 
-    this.rotation += this.rotVelocity * dt + this.dragDelta;
+    // A játékos szándéka: a nyíl iránya, vagy ha nem nyom nyilat, a húzás iránya
+    this.steer = this.input !== 0 ? this.input : Math.sign(this.dragDelta);
+
+    const turn = this.rotVelocity * dt + this.dragDelta;
     this.dragDelta = 0;
+    return turn;
   }
 
-  private updateBall(dt: number) {
-    const current = this.levels[this.level];
-    const contactY = platformTop(this.level) + BALL_RADIUS;
-    const angle = this.ballLocalAngle();
+  /**
+   * Egy apró fizikai lépés. A hengerpalástot gondolatban kiterítjük: így a labda egy korong,
+   * ami vízszintesen (a torony körül, ívhosszban mérve) és függőlegesen mozoghat,
+   * a szintek pedig vízszintes sávok, bennük a lyukkal.
+   */
+  private stepBall(h: number) {
+    // Mozgás: gravitáció lefelé, oldalirányban megy, amerre lökték
+    this.ballVy -= GRAVITY * h;
+    if (this.godMode) this.ballVy = Math.max(this.ballVy, -GOD_MAX_FALL);
+    this.ballY += this.ballVy * h;
+    this.ballAngle += (this.ballVx / BALL_DISTANCE) * h;
 
-    // Megállt labda: fekszik a szinten, a torony forog alatta
+    // Átért a szinten (a közepe a szint alja alá került) → következő szint
+    while (this.ballY < platformTop(this.level) - PLATFORM_HEIGHT) this.passLevel();
+    if (this.godMode) return; // God módban semmivel nem ütközik
+
+    // Ellenkormányzás: a kamera a labdát követi, ezért a képen a torony így pörög:
+    //   saját forgása − a labda mozgása (szögsebességben)
+    // Ha a játékos ezzel ellentétes nyilat nyom, a pörgés azonnal megáll: a labda oldalirányú lendülete
+    // elfogy, és ha a torony is a nyíllal szemben forgott, az is megáll. Utána a nyíl irányába indul el.
+    const spin = this.rotStepVel - this.ballVx / BALL_DISTANCE;
+    if (this.steer !== 0 && this.steer * spin < -SPIN_STOP_MIN) {
+      this.ballVx = 0;
+      if (this.rotVelocity * this.steer < 0) this.rotVelocity = 0;
+      this.rotStepVel = 0; // a képkocka hátralévő részében a falak se lökjék a régi sebességgel
+    }
+
+    this.resting = false;
+    this.collide();
+
+    // Ha a szinten fekszik/gurul, a súrlódás lassan megállítja (a világhoz képest:
+    // a torony forog alatta, de nem viszi magával – így lehet alá forgatni a lyukat)
     if (this.resting) {
-      if (arcContains(current.gap, angle, -BALL_HALF_ANGLE * 0.3)) {
-        this.resting = false; // alákerült a lyuk → beleesik
-        this.passLevel();
-      } else if (current.dangers.some((d) => arcContains(d, angle, BALL_HALF_ANGLE * 0.6))) {
-        this.die('danger'); // piros zóna került alá → érintés = vége
+      const slow = GROUND_FRICTION * h;
+      this.ballVx = Math.abs(this.ballVx) <= slow ? 0 : this.ballVx - Math.sign(this.ballVx) * slow;
+    }
+  }
+
+  /**
+   * Ütközés a jelenlegi szinttel. Három eset:
+   *  - a szint teteje: egyenesen felfelé lök (mint eddig)
+   *  - a lyuk lekerekített sarka: a saroktól a labda felé mutató irányba lök → ferdén pattan
+   *  - a lyuk fala: vízszintesen lök (ha forgatás közben a fal nekimegy a labdának)
+   */
+  private collide() {
+    const level = this.levels[this.level];
+    const gap = level.gap;
+    const top = platformTop(this.level);
+    const bottom = top - PLATFORM_HEIGHT;
+    const r = BALL_RADIUS;
+    const a = this.ballLocalAngle();
+
+    // 1. A szint teteje (ha a labda közepe nem a lyuk fölött van)
+    if (!arcContains(gap, a)) {
+      const pen = top + r - this.ballY;
+      if (pen > 0 && this.ballY > bottom) {
+        if (this.inDanger(a)) return this.die('danger');
+        this.resolve(0, 1, pen);
       }
       return;
     }
 
-    // Szabadesés: a gravitáció folyamatosan gyorsítja lefelé
-    this.ballVy -= GRAVITY * dt;
-    if (this.godMode) this.ballVy = Math.max(this.ballVy, -GOD_MAX_FALL);
-    this.ballY += this.ballVy * dt;
+    // 2–3. A labda közepe a lyuk fölött van: a két szél közül a közelebbit vizsgáljuk.
+    // d: a labda közepe ennyire van a szél vonalától, a lyuk belseje felé (ívhosszban)
+    // dir: merre van a lyuk a szélhez képest (+1: növekvő szög felé, −1: csökkenő felé)
+    const toStart = norm(a - gap.start) * BALL_DISTANCE;
+    const toEnd = norm(gap.start + gap.length - a) * BALL_DISTANCE;
+    const [d, dir, edgeAngle] = toStart < toEnd ? [toStart, 1, gap.start] : [toEnd, -1, gap.start + gap.length];
+    const solidSide = edgeAngle - dir * 0.001; // a szél tömör oldala (piros zóna-e?)
 
-    if (this.godMode) {
-      // God mód: minden szinten átesik, amit elhagy, az "teljesítve"
-      while (this.ballY <= platformTop(this.level) + BALL_RADIUS) this.passLevel();
-      return;
+    const R = r + EDGE_RADIUS; // a labda és a lekerekítés középpontjának legkisebb távolsága
+    const cornerY = top - EDGE_RADIUS; // a lekerekítés középpontja: a szél vonalán, a tető alatt
+    if (this.ballY > cornerY) {
+      // Sarok: körív, a középpontjától a labda felé mutat a lökés iránya
+      const dy = this.ballY - cornerY;
+      const dist = Math.hypot(d, dy);
+      if (dist < R && dist > 1e-6) {
+        if (this.inDanger(solidSide)) return this.die('danger');
+        this.resolve((dir * d) / dist, dy / dist, R - dist);
+      }
+    } else if (this.ballY > bottom + EDGE_RADIUS - r && d < R) {
+      // Fal: vízszintesen, a lyuk belseje felé lök
+      if (this.inDanger(solidSide)) return this.die('danger');
+      this.resolve(dir, 0, R - d);
     }
+  }
 
-    if (this.ballY > contactY || this.ballVy > 0) return;
+  /**
+   * Ütközés feloldása. (nx, ny): a lökés iránya (egységvektor; nx a torony körüli irány),
+   * pen: ennyivel lóg bele a labda a szintbe.
+   * A szint mozog (forog), ezért a sebességet a szinthez KÉPEST számoljuk:
+   * a merőleges rész megfordul és csillapodik, a párhuzamos rész megmarad.
+   */
+  private resolve(nx: number, ny: number, pen: number) {
+    // 1. Kitoljuk a labdát a szintből
+    this.ballAngle += (nx * pen) / BALL_DISTANCE;
+    this.ballY += ny * pen;
 
-    // A labda elérte a szint tetejét: lyuk, piros zóna vagy pattanás?
-    if (arcContains(current.gap, angle, -BALL_HALF_ANGLE * 0.3)) {
-      // Átesik a lyukon → következő szint (és akár tovább is eshet)
-      this.passLevel();
-      return;
+    // 2. Sebesség a szinthez képest (a szint felülete a forgással együtt mozog)
+    const surface = this.rotStepVel * BALL_DISTANCE;
+    const rvx = this.ballVx - surface;
+    const rvy = this.ballVy;
+    const vn = rvx * nx + rvy * ny; // a szint felé mutató sebesség (negatív = közeledik)
+    if (ny > 0.7) this.resting = true; // a szinten van (alatta a tető vagy a sarok teteje)
+    if (vn >= 0) return; // már távolodik
+
+    const impact = -vn;
+    // Rugalmasság a lökés iránya szerint: függőleges (tető) = pattogós, vízszintes (fal) = csak tol,
+    // a lekerekített sarkon a kettő között
+    const e = WALL_RESTITUTION + (RESTITUTION - WALL_RESTITUTION) * Math.abs(ny);
+    const rebound = impact * e;
+    const newVn = rebound < REST_SPEED ? 0 : rebound; // túl gyenge visszapattanás → nem pattan
+    // a párhuzamos rész marad, a merőleges megfordul: v' = v − (1 + e)·vn·n
+    const change = newVn + impact;
+    this.ballVx = surface + rvx + change * nx;
+    this.ballVy = rvy + change * ny;
+    if (newVn > 0) this.resting = false;
+
+    if (rebound >= REST_SPEED) {
+      this.bounces++;
+      this.onBounce?.(this.level, Math.min(1, impact / IMPACT_REF));
     }
+  }
 
-    if (current.dangers.some((d) => arcContains(d, angle, BALL_HALF_ANGLE * 0.6))) {
-      this.die('danger');
-      return;
-    }
-
-    // Pattanás: a sebesség megfordul, de csak egy része marad meg (csillapodás)
-    const impact = -this.ballVy; // becsapódási sebesség (pozitív)
-    const rebound = impact * RESTITUTION;
-    this.ballY = contactY;
-    if (rebound < REST_SPEED) {
-      this.ballVy = 0;
-      this.resting = true; // túl gyenge a visszapattanás → megáll
-    } else {
-      this.ballVy = rebound;
-    }
-    this.bounces++;
-    this.onBounce?.(this.level, Math.min(1, impact / IMPACT_REF));
+  private inDanger(angle: number): boolean {
+    return this.levels[this.level].dangers.some((d) => arcContains(d, angle));
   }
 
   private passLevel() {
     this.level++;
     this.score = this.level;
     this.bounces = 0;
-    this.resting = false;
     this.ensureLevels();
     this.onLevelPassed?.(this.level);
   }
