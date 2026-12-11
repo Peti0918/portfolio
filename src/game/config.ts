@@ -19,9 +19,6 @@ export const ROT_ACCEL = 22; // milyen gyorsan éri el (radián / mp²)
 export const ROT_BRAKE = 60; // elengedéskor ilyen gyorsan áll meg (radián / mp²), hogy ne csússzon túl
 export const DRAG_SENSITIVITY = 0.012; // egér / ujj húzás: radián / pixel
 
-/** A labda "szögszélességének" fele: ekkora szöget takar el a torony körül. */
-export const BALL_HALF_ANGLE = Math.asin(BALL_RADIUS / BALL_DISTANCE);
-
 /**
  * Mekkora szöggel lehet biztosan elforgatni a tornyot `t` másodperc alatt
  * (álló helyzetből, gyorsulással, 75%-os biztonsági tartalékkal).

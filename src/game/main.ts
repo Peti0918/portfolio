@@ -1,8 +1,9 @@
 // Összeköti a játéklogikát, a megjelenítést, az irányítást és a felületet (pontszám, újrakezdés).
 
 import { DRAG_SENSITIVITY } from './config';
-import { Game } from './game';
+import { Game, LevelSource } from './game';
 import { GameRenderer } from './renderer';
+import { Recorder, encodeRecording, verifySegment } from './replay';
 import { Sound } from './sound';
 
 const BEST_KEY = 'fth-best'; // a helyi rekord kulcsa a localStorage-ban
@@ -53,6 +54,10 @@ export function mountGame(root: HTMLElement) {
 
   function newGame() {
     const g = new Game();
+    // Minden futást felveszünk (a bemeneteket és 2 másodpercenként az állapotot): később ezt küldjük
+    // be a ranglistára, és a szerver ebből ellenőrzi a pontszámot
+    const recorder = new Recorder(g.seed);
+    g.recorder = recorder;
     g.onLevelPassed = (level) => {
       scoreEl.textContent = String(level);
       hintEl.hidden = true;
@@ -63,6 +68,7 @@ export function mountGame(root: HTMLElement) {
     };
     g.onDeath = (reason) => {
       sound.death();
+      if (import.meta.env.DEV && !g.usedGodMode) checkRecording(recorder);
       // a piros zónán is ott marad a nyoma (de ha alulról érte, a szint aljára nem fröccsenhet)
       if (reason === 'danger' && !g.diedFromBelow) renderer.splat(g, true);
       if (g.score > best && !g.usedGodMode) {
@@ -76,6 +82,24 @@ export function mountGame(root: HTMLElement) {
       restartBtn.focus();
     };
     return g;
+  }
+
+  // Fejlesztés közben: a halál után ugyanebben a böngészőben újraszámoljuk a felvétel minden szeletét.
+  // (A hívás a halál pillanatában jön, ezért a végállapot mentése után, egy kicsit később futtatjuk.)
+  function checkRecording(recorder: Recorder) {
+    setTimeout(() => {
+      const rec = recorder.recording;
+      const t0 = performance.now();
+      const source = new LevelSource(rec.seed); // a szinteket egyszer generáljuk, minden szelethez közös
+      const bad = rec.segments.filter((_, k) => !verifySegment(rec, k, source)).length;
+      const ms = performance.now() - t0;
+      const size = encodeRecording(rec).length;
+      console.info(
+        `[felvétel] ${rec.segments.length} szelet, ${size} bájt, ` +
+          `${bad === 0 ? 'minden szelet bitre egyezik' : `${bad} szelet ELTÉR`}, ` +
+          `ellenőrzés: ${ms.toFixed(1)} ms (${(ms / Math.max(1, rec.segments.length)).toFixed(2)} ms/szelet)`,
+      );
+    }, 0);
   }
 
   function restart() {

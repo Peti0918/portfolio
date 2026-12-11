@@ -15,6 +15,12 @@ import {
 import { arcContains, generateLevel, norm, type LevelData } from './levels';
 import { createRng, type Rng } from './rng';
 
+/** Amit a játék a felvevőtől vár (a replay.ts Recorder-e valósítja meg). */
+export interface StepRecorder {
+  beforeStep(game: Game, dir: number, dragQ: number): void;
+  finish(game: Game): void;
+}
+
 export type GameStatus = 'playing' | 'dead';
 export type DeathReason = 'danger';
 
@@ -34,6 +40,9 @@ const SPIN_STOP_MIN = 0;
 // Így ugyanabból a seedből és bemenetből mindig ugyanaz jön ki (később a szerver ezzel ellenőrzi a futást),
 // és elég apró ahhoz, hogy a labda ne "ugorjon át" semmin.
 export const TICK = 1 / 240;
+// A húzás elforgatását ennek az egész számú többszöröseként tároljuk és alkalmazzuk.
+// 2^-12 radián: kettő hatványa, ezért a q × DRAG_QUANTUM szorzás mindig pontos (nincs kerekítés).
+export const DRAG_QUANTUM = 1 / 4096;
 const LEVELS_AHEAD = 20; // ennyi szintet generálunk előre
 const GOD_MAX_FALL = LEVEL_SPACING * 6; // God módban legfeljebb ~6 szint/másodperc (hogy követni lehessen)
 
@@ -81,8 +90,14 @@ export class Game {
   private rotStepVel = 0; // a torony pillanatnyi szögsebessége (húzással együtt) – a falak ennyivel mozognak
   private steer = 0; // merre forgat éppen a játékos (−1, 0, 1): nyíl vagy húzás iránya
 
-  readonly levels: LevelData[] = [];
-  private rng: Rng;
+  private source: LevelSource;
+  /** A torony szintjei (előre legenerálva LEVELS_AHEAD szintnyit). */
+  get levels(): readonly LevelData[] {
+    return this.source.levels;
+  }
+
+  /** Ha be van állítva, minden lépés bemenetét és az ellenőrzőpontokat rögzíti (lásd replay.ts). */
+  recorder?: StepRecorder;
 
   /** Eseményfigyelők a megjelenítéshez (hang, effekt, kijelzés) */
   /** strength: a becsapódás ereje 0..1 (a festék, a hang és az összenyomódás ehhez igazodik) */
@@ -92,9 +107,11 @@ export class Game {
   onLevelPassed?: (level: number) => void;
   onDeath?: (reason: DeathReason) => void;
 
-  constructor(seed = Date.now()) {
-    this.seed = seed;
-    this.rng = createRng(seed);
+  /** source: megadható egy már legenerált szintsor ugyanehhez a seedhez (visszajátszásnál szeletek között közös). */
+  constructor(seed = Date.now(), source?: LevelSource) {
+    this.seed = seed >>> 0; // 32 bites előjel nélküli egész (a véletlenszám-generátor is csak ennyit használ)
+    if (source && source.seed !== this.seed) throw new Error('A szintforrás másik seedhez tartozik');
+    this.source = source ?? new LevelSource(this.seed);
     this.ensureLevels();
     this.ballY = platformTop(0) + BALL_RADIUS + BOUNCE_HEIGHT;
 
@@ -141,11 +158,54 @@ export class Game {
     this.acc -= ticks * TICK;
 
     for (let i = 0; i < ticks && this.status === 'playing'; i++) {
-      // A húzást szétosztjuk a képkocka lépései között (ne egyetlen lépésben rántsa meg a falat a labdán)
-      const drag = this.pendingDrag / (ticks - i);
-      this.pendingDrag -= drag;
-      this.tick(drag);
+      // A húzást szétosztjuk a képkocka lépései között (ne egyetlen lépésben rántsa meg a falat a labdán),
+      // és kvantáljuk: csak a DRAG_QUANTUM egész többszörösét használjuk el, a maradék megy tovább
+      const q = Math.round(this.pendingDrag / (ticks - i) / DRAG_QUANTUM);
+      this.pendingDrag -= q * DRAG_QUANTUM;
+      this.step(this.input, q);
     }
+  }
+
+  /**
+   * Egy lépés pontosan megadott bemenettel. Az élő játék és a visszajátszás is ezen megy át,
+   * ezért a kettő bitre ugyanazt számolja.
+   * dir: −1 / 0 / 1 (nyilak), dragQ: a húzás ebben a lépésben, DRAG_QUANTUM egységben (egész szám)
+   */
+  step(dir: number, dragQ: number) {
+    if (this.status !== 'playing') return;
+    this.recorder?.beforeStep(this, dir, dragQ);
+    this.input = dir;
+    this.tick(dragQ * DRAG_QUANTUM);
+    if (this.status !== 'playing') this.recorder?.finish(this);
+  }
+
+  // ---------- Állapot mentése és visszatöltése (ellenőrzőpontok) ----------
+  // Csak az kell bele, ami a következő lépések kiszámolásához szükséges. A szinteket nem mentjük:
+  // azok a seedből mindig ugyanúgy újragenerálódnak. (A bemenet nem állapot: minden lépés megkapja.)
+
+  snapshot(): Float64Array {
+    return Float64Array.of(
+      this.ticks,
+      this.rotation,
+      this.rotVelocity,
+      this.ballAngle,
+      this.ballY,
+      this.ballVx,
+      this.ballVy,
+      this.level,
+      this.status === 'playing' ? 1 : 0,
+    );
+  }
+
+  /** Egy játék a mentett állapotból folytatva (ugyanazzal a seeddel). */
+  static fromSnapshot(seed: number, s: Float64Array, source?: LevelSource): Game {
+    const g = new Game(seed, source);
+    [g.ticks, g.rotation, g.rotVelocity, g.ballAngle, g.ballY, g.ballVx, g.ballVy, g.level] = s;
+    g.score = g.level;
+    g.status = s[8] === 1 ? 'playing' : 'dead';
+    g.ensureLevels();
+    g.savePrev();
+    return g;
   }
 
   /** Egy fix fizikai lépés: a torony forgatása és a labda együtt. */
@@ -293,7 +353,8 @@ export class Game {
       // Sarok: körív, a középpontjától a labda felé mutat a lökés iránya
       const upper = this.ballY > topCornerY;
       const dy = this.ballY - (upper ? topCornerY : bottomCornerY);
-      const dist = Math.hypot(d, dy);
+      // (Math.hypot helyett: a gyökvonás minden böngészőben bitre ugyanazt adja, a hypot nem feltétlenül)
+      const dist = Math.sqrt(d * d + dy * dy);
       if (dist < R && dist > 1e-6) {
         if (this.inDanger(index, solidSide)) return this.die('danger', !upper); // fent és lent is öl
         this.resolve((dir * d) / dist, dy / dist, R - dist, paint && upper);
@@ -371,7 +432,26 @@ export class Game {
   }
 
   private ensureLevels() {
-    while (this.levels.length <= this.level + LEVELS_AHEAD) {
+    this.source.ensure(this.level + LEVELS_AHEAD);
+  }
+}
+
+/**
+ * A torony szintjei egy seedhez. A szintek sorban generálódnak egyetlen véletlenszám-sorból
+ * (és minden szint a fölötte lévőhöz igazodik), így a k. szint mindig ugyanaz, akármikor kérjük.
+ * Több Game is használhatja ugyanazt (pl. a szerver egy felvétel összes szeletéhez): elég egyszer generálni.
+ */
+export class LevelSource {
+  readonly levels: LevelData[] = [];
+  private rng: Rng;
+
+  constructor(readonly seed: number) {
+    this.rng = createRng(seed);
+  }
+
+  /** Legenerálja a szinteket legalább az `index`-ig. */
+  ensure(index: number) {
+    while (this.levels.length <= index) {
       const above = this.levels.at(-1) ?? null;
       this.levels.push(generateLevel(this.levels.length, above, this.rng));
     }

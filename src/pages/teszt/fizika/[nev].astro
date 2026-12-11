@@ -1,0 +1,60 @@
+---
+// FEJLESZTŐI PRÓBAOLDAL ( /teszt/fizika/determinizmus ) – csak `npm run dev` alatt létezik.
+// Éles buildben a getStaticPaths üres listát ad, így ez az oldal nem készül el és nem kerül ki.
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+
+export function getStaticPaths() {
+  return import.meta.env.DEV ? [{ params: { nev: 'determinizmus' } }] : [];
+}
+---
+
+<BaseLayout title="Teszt: determinizmus" description="Fejlesztői próbaoldal">
+  <div class="container wrap">
+    <h1>Determinizmus-teszt</h1>
+    <p>
+      40 teszt-játék fut le (egyenként legfeljebb 2 perc játékidő), változó képkockákkal, nyilakkal és húzással.
+      Utána minden 2 másodperces szeletet újraszámolunk. Ha az <strong>ujjlenyomat</strong> minden böngészőben
+      és Node-ban ugyanaz, a fizika bitre egyformán számol.
+    </p>
+    <button class="btn btn-primary" type="button" data-run>Teszt indítása</button>
+    <pre data-out>Még nem futott.</pre>
+  </div>
+</BaseLayout>
+
+<style>
+  .wrap {
+    padding-block: 2rem 4rem;
+  }
+  pre {
+    margin-top: 1.5rem;
+    padding: 1rem;
+    border-radius: 6px;
+    background: var(--surface, rgba(127, 127, 127, 0.1));
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+</style>
+
+<script>
+  import { runSelfTest } from '../../../game/selftest';
+
+  const btn = document.querySelector<HTMLButtonElement>('[data-run]')!;
+  const out = document.querySelector<HTMLElement>('[data-out]')!;
+
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    out.textContent = 'Fut… (néhány másodperc)';
+    await new Promise((r) => setTimeout(r, 50)); // hogy a felirat megjelenjen, mielőtt a számolás elkezdődik
+    const r = await runSelfTest();
+    out.textContent = [
+      `Ujjlenyomat:  ${r.hash}`,
+      `Böngésző:     ${navigator.userAgent}`,
+      ``,
+      `Futások: ${r.runs}, szeletek: ${r.segments}, legmélyebb szint: ${r.maxLevel}`,
+      `Eltérő szelet újraszámoláskor: ${r.mismatches} ${r.mismatches === 0 ? '(rendben)' : '(HIBA!)'}`,
+      `Felvételek mérete összesen: ${(r.bytes / 1024).toFixed(1)} KB`,
+      `Játékok futtatása: ${r.recordMs.toFixed(0)} ms, egy szelet ellenőrzése: ${r.verifyUsPerSegment.toFixed(0)} µs`,
+    ].join('\n');
+    btn.disabled = false;
+  });
+</script>
