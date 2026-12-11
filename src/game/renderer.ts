@@ -140,12 +140,12 @@ export class GameRenderer {
 
     // A kamera mindig a labda mögött van: ha a labda oldalra gurul/pattan, a tornyot fordítjuk
     // ellenkező irányba ugyanennyivel – így a labda a kép közepén marad
-    this.tower.rotation.y = game.rotation - game.ballAngle;
+    this.tower.rotation.y = game.viewRotation() - game.viewBallAngle();
     // Összenyomódás: laposabb és szélesebb lesz, az alja közben a szinten marad
     const sy = 1 - 0.32 * this.squash;
     const sxz = 1 + 0.2 * this.squash;
     this.ball.scale.set(sxz, sy, sxz);
-    this.ball.position.y = game.ballY - BALL_RADIUS * (1 - sy);
+    this.ball.position.y = game.viewBallY() - BALL_RADIUS * (1 - sy);
     if (game.status === 'dead') this.mats.ball.color.set(COLORS.ballDead);
     else {
       // lágyan követi a mélységet (ha sok szintet esel egyszerre, ne ugorjon)

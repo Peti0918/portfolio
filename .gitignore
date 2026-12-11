@@ -11,6 +11,9 @@ node_modules/
 .env.*
 .dev.vars
 
+# saját tervek (helyben maradnak, a repóba nem kerülnek)
+docs/terv-ranglista.md
+
 # rendszerfájlok
 .DS_Store
 Thumbs.db

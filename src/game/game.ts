@@ -30,7 +30,10 @@ const GROUND_FRICTION = 4; // a szinten guruló/csúszó labdát ennyivel fékez
 // Ha a torony a képen pörög (pl. a labdát meglökte a fal), és a játékos a pörgéssel ELLENTÉTES nyilat nyom,
 // a pörgés azonnal megáll. Ennél lassabb (rad/mp) látszó pörgésnél nem avatkozunk be.
 const SPIN_STOP_MIN = 0;
-const SUBSTEP = 1 / 240; // a fizikát ilyen apró lépésekben számoljuk, hogy a labda ne "ugorjon át" semmin
+// Fix időlépés: a fizika MINDIG pontosan ekkora lépésekben halad, a képkockák idejétől függetlenül.
+// Így ugyanabból a seedből és bemenetből mindig ugyanaz jön ki (később a szerver ezzel ellenőrzi a futást),
+// és elég apró ahhoz, hogy a labda ne "ugorjon át" semmin.
+export const TICK = 1 / 240;
 const LEVELS_AHEAD = 20; // ennyi szintet generálunk előre
 const GOD_MAX_FALL = LEVEL_SPACING * 6; // God módban legfeljebb ~6 szint/másodperc (hogy követni lehessen)
 
@@ -57,10 +60,18 @@ export class Game {
   /** Volt-e God mód ebben a játékban (ilyenkor a rekord nem számít). */
   usedGodMode = false;
 
+  /** Eddig lefutott fizikai lépések száma (a játékidő: ticks × TICK) */
+  ticks = 0;
+
   rotation = 0; // a torony elfordulása (radián)
   private rotVelocity = 0;
   private input = 0; // -1: balra, 0: semmi, 1: jobbra
-  private dragDelta = 0; // egér / ujj húzásból összegyűlt elforgatás
+  private pendingDrag = 0; // egér / ujj húzásból összegyűlt, még fel nem használt elforgatás
+  private acc = 0; // a képkockákból összegyűlt idő, amit még nem léptünk le (mindig < TICK)
+  // Az előző fizikai lépés utáni állapot: a kirajzolás két lépés között átmenetet számol (interpolál)
+  private prevRotation = 0;
+  private prevBallAngle = 0;
+  private prevBallY = 0;
 
   ballY: number; // a labda középpontjának magassága
   /** A labda szöge a világban (a torony tengelye körül). 0 = a kamera előtt. */
@@ -90,6 +101,7 @@ export class Game {
     // Kezdéskor a labda a 0. szint lyukával szemben legyen, ne essen le rögtön
     const gap = this.levels[0].gap;
     this.rotation = -(gap.start + gap.length / 2 + Math.PI);
+    this.savePrev();
   }
 
   /** Billentyű: -1 balra, 1 jobbra, 0 elengedve */
@@ -99,7 +111,7 @@ export class Game {
 
   /** Húzás: közvetlen elforgatás (radián) */
   rotateBy(angle: number) {
-    this.dragDelta += angle;
+    this.pendingDrag += angle;
   }
 
   /** God mód be/ki. Kikapcsoláskor a labda onnan folytatja, ahol éppen esik. */
@@ -117,36 +129,76 @@ export class Game {
     return norm(this.ballAngle - this.rotation);
   }
 
+  /**
+   * Egy képkocka. A képkocka ideje (dt) képernyőnként és pillanatonként más (60 Hz, 144 Hz, akadozás),
+   * ezért nem ezzel léptetünk: összegyűjtjük az időt, és annyi fix TICK lépést teszünk, amennyi belefér.
+   * A maradék a következő képkockára marad ("akkumulátoros" ciklus, Glenn Fiedler: Fix Your Timestep!).
+   */
   update(dt: number) {
     if (this.status !== 'playing') return;
-    const turn = this.updateRotationSpeed(dt); // ennyit fordul a torony ebben a képkockában
+    this.acc += dt;
+    const ticks = Math.floor(this.acc / TICK);
+    this.acc -= ticks * TICK;
 
-    // A forgatást és a labdát együtt, apró lépésekben léptetjük: így a gyorsan mozgó fal
-    // vagy a gyorsan eső labda sem tud "átugrani" egymáson
-    const steps = Math.max(1, Math.ceil(dt / SUBSTEP));
-    const h = dt / steps;
-    this.rotStepVel = turn / dt;
-    for (let i = 0; i < steps && this.status === 'playing'; i++) {
-      this.rotation += this.rotStepVel * h; // (ha az ellenkormányzás megállítja, itt is megáll)
-      this.stepBall(h);
+    for (let i = 0; i < ticks && this.status === 'playing'; i++) {
+      // A húzást szétosztjuk a képkocka lépései között (ne egyetlen lépésben rántsa meg a falat a labdán)
+      const drag = this.pendingDrag / (ticks - i);
+      this.pendingDrag -= drag;
+      this.tick(drag);
     }
   }
 
-  /** Folyamatos forgatás gyorsulással; visszaadja, mennyit fordul a torony `dt` alatt. */
-  private updateRotationSpeed(dt: number): number {
+  /** Egy fix fizikai lépés: a torony forgatása és a labda együtt. */
+  private tick(drag: number) {
+    this.ticks++;
+    this.savePrev();
+    const turn = this.updateRotationSpeed(TICK, drag); // ennyit fordul a torony ebben a lépésben
+    this.rotStepVel = turn / TICK;
+    this.rotation += turn;
+    this.stepBall(TICK);
+  }
+
+  /** Folyamatos forgatás gyorsulással; visszaadja, mennyit fordul a torony `h` idő alatt. */
+  private updateRotationSpeed(h: number, drag: number): number {
     const targetVel = this.input * ROT_MAX_SPEED;
     // Gyorsításnál ROT_ACCEL, fékezésnél (elengedés vagy irányváltás) az erősebb ROT_BRAKE
     const braking = this.input === 0 || Math.sign(this.input) !== Math.sign(this.rotVelocity);
-    const maxChange = (braking ? ROT_BRAKE : ROT_ACCEL) * dt;
+    const maxChange = (braking ? ROT_BRAKE : ROT_ACCEL) * h;
     const diff = targetVel - this.rotVelocity;
     this.rotVelocity += Math.max(-maxChange, Math.min(maxChange, diff));
 
     // A játékos szándéka: a nyíl iránya, vagy ha nem nyom nyilat, a húzás iránya
-    this.steer = this.input !== 0 ? this.input : Math.sign(this.dragDelta);
+    this.steer = this.input !== 0 ? this.input : Math.sign(drag);
 
-    const turn = this.rotVelocity * dt + this.dragDelta;
-    this.dragDelta = 0;
-    return turn;
+    return this.rotVelocity * h + drag;
+  }
+
+  private savePrev() {
+    this.prevRotation = this.rotation;
+    this.prevBallAngle = this.ballAngle;
+    this.prevBallY = this.ballY;
+  }
+
+  // ---------- Kirajzoláshoz: két fizikai lépés közötti állapot ----------
+  // A képernyő nem pont a fizikai lépések pillanatában rajzol. Ha mindig a legutolsó lépést
+  // mutatnánk, a mozgás apró rángásokkal haladna (pl. 144 Hz-en hol 1, hol 2 lépés esik egy képkockára).
+  // Ezért az előző és a mostani lépés között arányosan átmenetet számolunk.
+
+  private lerp(prev: number, cur: number): number {
+    if (this.status !== 'playing') return cur; // halál után a pontos végállapot látszik
+    return prev + (cur - prev) * (this.acc / TICK);
+  }
+
+  viewRotation(): number {
+    return this.lerp(this.prevRotation, this.rotation);
+  }
+
+  viewBallAngle(): number {
+    return this.lerp(this.prevBallAngle, this.ballAngle);
+  }
+
+  viewBallY(): number {
+    return this.lerp(this.prevBallY, this.ballY);
   }
 
   /**
@@ -175,7 +227,7 @@ export class Game {
     if (this.steer !== 0 && this.steer * spin < -SPIN_STOP_MIN) {
       this.ballVx = 0;
       if (this.rotVelocity * this.steer < 0) this.rotVelocity = 0;
-      this.rotStepVel = 0; // a képkocka hátralévő részében a falak se lökjék a régi sebességgel
+      this.rotStepVel = 0; // ebben a lépésben a falak se lökjék a régi sebességgel
     }
 
     this.resting = false;
