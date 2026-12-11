@@ -57,9 +57,9 @@ export function mountGame(root: HTMLElement) {
       scoreEl.textContent = String(level);
       hintEl.hidden = true;
     };
-    g.onBounce = (level) => {
-      renderer.splat(g);
-      sound.bounce(level);
+    g.onBounce = (level, strength) => {
+      renderer.splat(g, false, strength);
+      sound.bounce(level, strength);
     };
     g.onDeath = (reason) => {
       sound.death();
@@ -70,7 +70,7 @@ export function mountGame(root: HTMLElement) {
         bestEl.textContent = String(best);
       }
       finalEl.textContent = String(g.score);
-      reasonEl.textContent = reason === 'danger' ? 'Piros zónára estél.' : 'Háromszor pattantál ugyanazon a szinten.';
+      reasonEl.textContent = 'Piros zónára estél.'; // (most ez az egyetlen halálok)
       overEl.hidden = false;
       restartBtn.focus();
     };

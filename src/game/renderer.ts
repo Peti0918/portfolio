@@ -225,8 +225,10 @@ export class GameRenderer {
    * Festékfolt oda, ahol a labda épp a szinthez ért.
    * A folt a szint csoportjába kerül, így a toronnyal együtt forog, és a szinttel együtt törlődik.
    */
-  splat(game: Game, onDanger = false) {
-    this.squash = 1; // a labda becsapódáskor kicsit összenyomódik (festék nélkül is)
+  splat(game: Game, onDanger = false, strength = 1) {
+    // a labda becsapódáskor összenyomódik (festék nélkül is), a becsapódás erejével arányosan
+    this.squash = Math.max(this.squash, strength);
+    if (strength < 0.05) return; // egy apró koccanás nem fröcsköl
     const level = game.levels[game.level];
     const group = this.levelMeshes.get(game.level);
     if (!level || !group) return;
@@ -241,11 +243,12 @@ export class GameRenderer {
     // A festék a mélységgel fogy (ugyanazon a skálán, ahogy a labda sötétedik)
     const paint = 1 - darkness(game.level);
     if (paint < 0.02) return;
-    const main = SPLAT_SIZE * paint * (0.85 + Math.random() * 0.3);
+    // gyenge pattanás = kisebb paca és kevesebb csepp (a gyök miatt a kicsik is látszanak)
+    const main = SPLAT_SIZE * paint * Math.sqrt(strength) * (0.85 + Math.random() * 0.3);
     this.addStain(group, cx, cz, top, splatGeometry(cx, cz, level, main, { points: 48, fingers: 7 }), paintMat);
 
     // 2. Szétrepülő cseppek: a legtöbb lassú és közeli, néhány gyors és messzire jut
-    const count = Math.round((14 + Math.random() * 9) * paint);
+    const count = Math.round((14 + Math.random() * 9) * paint * strength);
     for (let i = 0; i < count; i++) {
       const phi = Math.random() * TAU;
       const speed = 0.8 + Math.random() ** 2 * 3.8; // vízszintes sebesség

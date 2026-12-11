@@ -15,10 +15,13 @@ import { arcContains, generateLevel, norm, type LevelData } from './levels';
 import { createRng, type Rng } from './rng';
 
 export type GameStatus = 'playing' | 'dead';
-export type DeathReason = 'too-many-bounces' | 'danger';
+export type DeathReason = 'danger';
 
-/** Ennyiedik pattanásnál ér véget a játék ugyanazon a szinten (a 0. szint kivétel). */
-export const MAX_BOUNCES = 3;
+// ---------- Labda fizika ----------
+const GRAVITY = 22; // gravitációs gyorsulás (egység/s²), minden szinten ugyanaz
+const RESTITUTION = 0.6; // visszapattanási tényező: pattanáskor a sebesség ennyied része marad meg
+const REST_SPEED = 1; // ha a visszapattanás ennél lassabb, a labda megáll (különben végtelen sok apró pattanás lenne)
+const IMPACT_REF = 12; // ekkora becsapódási sebesség számít "teljes erejűnek" (kb. egy szintnyi esés)
 const LEVELS_AHEAD = 20; // ennyi szintet generálunk előre
 const GOD_MAX_FALL = LEVEL_SPACING * 6; // God módban legfeljebb ~6 szint/másodperc (hogy követni lehessen)
 
@@ -35,6 +38,8 @@ export class Game {
   level = 0; // a szint, amelyik felett a labda éppen van
   score = 0; // szintenként 1 pont
   bounces = 0; // hányat pattant a labda a jelenlegi szinten
+  /** A labda megállt a szinten (már nem pattog): ha a lyuk alá kerül, beleesik. */
+  resting = false;
 
   /** Tesztelő mód: a labda halhatatlan, és minden szinten átesik. */
   godMode = false;
@@ -53,7 +58,8 @@ export class Game {
   private rng: Rng;
 
   /** Eseményfigyelők a megjelenítéshez (hang, effekt, kijelzés) */
-  onBounce?: (level: number) => void;
+  /** strength: a becsapódás ereje 0..1 (a festék, a hang és az összenyomódás ehhez igazodik) */
+  onBounce?: (level: number, strength: number) => void;
   onLevelPassed?: (level: number) => void;
   onDeath?: (reason: DeathReason) => void;
 
@@ -83,6 +89,7 @@ export class Game {
     this.godMode = !this.godMode;
     if (this.godMode) this.usedGodMode = true;
     this.bounces = 0; // kilépéskor tiszta lappal indul a következő szint
+    this.resting = false;
     return this.godMode;
   }
 
@@ -114,29 +121,34 @@ export class Game {
 
   private updateBall(dt: number) {
     const current = this.levels[this.level];
+    const contactY = platformTop(this.level) + BALL_RADIUS;
+    const angle = this.ballLocalAngle();
 
-    // A pattanás magasságából és idejéből számolt gravitáció és pattanási sebesség:
-    // h = g·T²/8 és v = g·T/2  →  g = 8h/T², v = 4h/T
-    const T = current.bouncePeriod;
-    const gravity = (8 * BOUNCE_HEIGHT) / (T * T);
-    const bounceVelocity = (4 * BOUNCE_HEIGHT) / T;
+    // Megállt labda: fekszik a szinten, a torony forog alatta
+    if (this.resting) {
+      if (arcContains(current.gap, angle, -BALL_HALF_ANGLE * 0.3)) {
+        this.resting = false; // alákerült a lyuk → beleesik
+        this.passLevel();
+      } else if (current.dangers.some((d) => arcContains(d, angle, BALL_HALF_ANGLE * 0.6))) {
+        this.die('danger'); // piros zóna került alá → érintés = vége
+      }
+      return;
+    }
 
-    this.ballVy -= gravity * dt;
+    // Szabadesés: a gravitáció folyamatosan gyorsítja lefelé
+    this.ballVy -= GRAVITY * dt;
     if (this.godMode) this.ballVy = Math.max(this.ballVy, -GOD_MAX_FALL);
     this.ballY += this.ballVy * dt;
 
     if (this.godMode) {
-      // Szabadesés: minden szinten átesik, amit elhagy, az "teljesítve"
+      // God mód: minden szinten átesik, amit elhagy, az "teljesítve"
       while (this.ballY <= platformTop(this.level) + BALL_RADIUS) this.passLevel();
       return;
     }
 
-    const contactY = platformTop(this.level) + BALL_RADIUS;
     if (this.ballY > contactY || this.ballVy > 0) return;
 
     // A labda elérte a szint tetejét: lyuk, piros zóna vagy pattanás?
-    const angle = this.ballLocalAngle();
-
     if (arcContains(current.gap, angle, -BALL_HALF_ANGLE * 0.3)) {
       // Átesik a lyukon → következő szint (és akár tovább is eshet)
       this.passLevel();
@@ -148,20 +160,25 @@ export class Game {
       return;
     }
 
-    // Pattanás
+    // Pattanás: a sebesség megfordul, de csak egy része marad meg (csillapodás)
+    const impact = -this.ballVy; // becsapódási sebesség (pozitív)
+    const rebound = impact * RESTITUTION;
     this.ballY = contactY;
-    this.ballVy = bounceVelocity;
+    if (rebound < REST_SPEED) {
+      this.ballVy = 0;
+      this.resting = true; // túl gyenge a visszapattanás → megáll
+    } else {
+      this.ballVy = rebound;
+    }
     this.bounces++;
-    this.onBounce?.(this.level);
-
-    // A 0. szinten végtelen idő van; utána a 3. pattanásnál vége (két pattanás belefér)
-    if (this.level > 0 && this.bounces >= MAX_BOUNCES) this.die('too-many-bounces');
+    this.onBounce?.(this.level, Math.min(1, impact / IMPACT_REF));
   }
 
   private passLevel() {
     this.level++;
     this.score = this.level;
     this.bounces = 0;
+    this.resting = false;
     this.ensureLevels();
     this.onLevelPassed?.(this.level);
   }

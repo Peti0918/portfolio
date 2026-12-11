@@ -36,7 +36,7 @@ export class Sound {
    * Pattanás: egy "plopp" (lefelé csúszó szinusz) + egy rövid "cupp" zaj (a festék).
    * Minél mélyebben vagy, annál mélyebb a hang.
    */
-  bounce(level: number) {
+  bounce(level: number, strength = 1) {
     const ctx = this.ctx;
     if (!ctx || !this.master || this.muted) return;
     const t = ctx.currentTime;
@@ -48,7 +48,7 @@ export class Sound {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(pitch, t);
     osc.frequency.exponentialRampToValueAtTime(pitch * 0.35, t + 0.12);
-    const g = envelope(ctx, t, 0.005, 0.18, 0.7);
+    const g = envelope(ctx, t, 0.005, 0.18, 0.7 * strength); // gyengébb pattanás = halkabb
     osc.connect(g).connect(this.master);
     osc.start(t);
     osc.stop(t + 0.2);
@@ -60,7 +60,7 @@ export class Sound {
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(1800, t);
     filter.frequency.exponentialRampToValueAtTime(300, t + 0.08);
-    const ng = envelope(ctx, t, 0.002, 0.09, 0.35);
+    const ng = envelope(ctx, t, 0.002, 0.09, 0.35 * strength);
     noise.connect(filter).connect(ng).connect(this.master);
     noise.start(t);
     noise.stop(t + 0.1);
