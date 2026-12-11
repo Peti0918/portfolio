@@ -108,7 +108,7 @@ export class GameRenderer {
     this.ball.position.set(0, 0, BALL_DISTANCE);
     this.scene.add(this.ball);
 
-    this.cave.reset(this.cameraY);
+    this.cave.reset(this.cameraY, platformTop(1));
     this.resize();
   }
 
@@ -121,7 +121,7 @@ export class GameRenderer {
     this.ballDark = darkness(game.level);
     this.paintBall();
     this.cameraY = platformTop(game.level);
-    this.cave.reset(this.cameraY);
+    this.cave.reset(this.cameraY, platformTop(game.level + 1));
   }
 
   resize() {
@@ -156,7 +156,8 @@ export class GameRenderer {
     this.camera.position.set(0, this.cameraY + 5, 9);
     this.camera.lookAt(0, this.cameraY - 1.5, 0);
     this.pole.position.y = this.cameraY - 20;
-    this.cave.update(this.cameraY, dt);
+    // a gyökerek a labda alatti szintig nőnek le ("a gyökerek követnek minket")
+    this.cave.update(this.cameraY, platformTop(game.level + 1), dt);
 
     // Háttérszín a mélység szerint
     this.bg.copy(BG_TOP).lerp(BG_HELL, Math.min(1, game.level / HELL_DEPTH));

@@ -15,8 +15,10 @@ import { arcContains, generateLevel, norm, type LevelData } from './levels';
 import { createRng, type Rng } from './rng';
 
 export type GameStatus = 'playing' | 'dead';
-export type DeathReason = 'double-bounce' | 'danger';
+export type DeathReason = 'too-many-bounces' | 'danger';
 
+/** Ennyiedik pattanásnál ér véget a játék ugyanazon a szinten (a 0. szint kivétel). */
+export const MAX_BOUNCES = 3;
 const LEVELS_AHEAD = 20; // ennyi szintet generálunk előre
 const GOD_MAX_FALL = LEVEL_SPACING * 6; // God módban legfeljebb ~6 szint/másodperc (hogy követni lehessen)
 
@@ -152,8 +154,8 @@ export class Game {
     this.bounces++;
     this.onBounce?.(this.level);
 
-    // A 0. szinten végtelen idő van; utána a 2. pattanásnál vége
-    if (this.level > 0 && this.bounces >= 2) this.die('double-bounce');
+    // A 0. szinten végtelen idő van; utána a 3. pattanásnál vége (két pattanás belefér)
+    if (this.level > 0 && this.bounces >= MAX_BOUNCES) this.die('too-many-bounces');
   }
 
   private passLevel() {

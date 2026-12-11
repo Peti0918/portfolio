@@ -55,7 +55,9 @@ const ROCK_COLOR = '#f2edea'; // a csúcsszínek ezt sötétítik/világosítjá
 const VEIN_CHANCE = 0.9;
 const VEIN_TOP = new Color('#ff0000'); // ez nem gyökér, nem tudjuk mi ez valójában.
 const VEIN_DEEP = new Color('#8c0000'); // sötétebb, vér szín
-const VEIN_START_BELOW = 10; // ha a kő ennyivel a kamera alatt van, már látszik → indul a kinövés
+// "A gyökerek követnek minket": közös gyökérfront, ami a labda alatti szint felé kúszik.
+// Minden kövön eddig a magasságig nő le az ér. Ekkora sebességgel zárkózik fel (1/mp, kb. 0,5 mp késés):
+const ROOT_FOLLOW = 2;
 
 type Kind = 'stalactite' | 'stalagmite' | 'column';
 
@@ -74,10 +76,7 @@ interface Item {
 interface Vein {
   mesh: Mesh; // a kő gyereke: ugyanaz az alak, rajta a minta
   material: MeshStandardMaterial; // kövenként saját, mert mindegyik a saját ütemében nő
-  started: boolean; // elindult-e már a kinövés
-  delay: number; // indulás előtti várakozás (mp), hogy ne egyszerre villanjanak fel
-  duration: number; // ennyi idő alatt fut végig (mp)
-  progress: number; // 0 = semmi, 1 = a teljes minta
+  progress: number; // 0 = semmi, 1 = a teljes minta (a kő teljes hosszán)
 }
 
 /** Az erek színe egy adott szinten: logaritmikusan, a 10. szinten zöld, az 1000. körül izzó narancs. */
@@ -100,6 +99,7 @@ export class CaveLayer {
   private bank: Record<Kind, Shape[]>;
   private nextY = 0; // ide kerül a következő újrahasznosított kő (a sor alja)
   private nextWallY = 0; // a legalsó fal-darab alja
+  private rootFront = 0; // a gyökérfront magassága (világ y): eddig nőttek le az erek
   private material = new MeshStandardMaterial({
     color: ROCK_COLOR,
     roughness: 0.9,
@@ -144,7 +144,7 @@ export class CaveLayer {
       });
       const veinMesh = new Mesh(mesh.geometry, material);
       mesh.add(veinMesh); // gyerek: a kővel együtt mozog, forog, méreteződik
-      const vein: Vein = { mesh: veinMesh, material, started: false, delay: 0, duration: 1, progress: 0 };
+      const vein: Vein = { mesh: veinMesh, material, progress: 0 };
       this.items.push({ mesh, halfHeight: 0, vein });
     }
     for (let i = 0; i < WALL_SEGMENTS; i++) {
@@ -158,22 +158,29 @@ export class CaveLayer {
     }
   }
 
-  /** Új játéknál a teljes készletet újra kiosztjuk a kamera körül. */
-  reset(cameraY: number) {
+  /**
+   * Új játéknál a teljes készletet újra kiosztjuk a kamera körül.
+   * rootTarget: ameddig a gyökereknek le kell érniük (a labda alatti szint magassága).
+   */
+  reset(cameraY: number, rootTarget: number) {
+    this.rootFront = rootTarget;
     this.nextY = cameraY + ABOVE;
     for (const item of this.items) this.respawn(item);
     this.nextWallY = cameraY + ABOVE + WALL_SEG_HEIGHT;
     for (const wall of this.walls) this.placeWall(wall);
   }
 
-  update(cameraY: number, dt: number) {
+  update(cameraY: number, rootTarget: number, dt: number) {
+    // A gyökérfront kis késéssel kúszik a labda után (lefelé is, felfelé is)
+    this.rootFront += (rootTarget - this.rootFront) * Math.min(1, dt * ROOT_FOLLOW);
+
     // Ha a sor alja nagyon lemaradt (pl. nagy ugrás), ugorjunk a kamera után.
     // A sor alja normál esetben kb. SPAN-nyira van a látótér teteje alatt.
     if (this.nextY > cameraY + ABOVE - SPAN * 0.5) this.nextY = cameraY + ABOVE - SPAN;
     for (const item of this.items) {
       const bottom = item.mesh.position.y - item.halfHeight;
       if (bottom > cameraY + ABOVE) this.respawn(item);
-      else this.growVein(item, cameraY, dt);
+      else this.growVein(item);
     }
 
     const wallSpan = WALL_SEGMENTS * WALL_SEG_HEIGHT;
@@ -232,27 +239,23 @@ export class CaveLayer {
     const color = veinColor(level);
     vein.material.color.copy(color);
     vein.material.emissive.copy(color);
-    vein.started = false;
-    vein.progress = 0;
-    vein.delay = Math.random() * 1.5;
-    vein.duration = 3 + Math.random() * 3;
+    vein.progress = -1; // a következő frissítés úgyis beállítja (−1: biztosan frissüljön)
     vein.material.alphaTest = thresholdFor(0);
   }
 
-  /** Az ér kinövése: amikor a kő látótérbe ér, kis késéssel 3–6 mp alatt végigfut rajta a minta. */
-  private growVein(item: Item, cameraY: number, dt: number) {
+  /**
+   * Az ér addig nő le a kövön, ameddig a gyökérfront ér: a front fölötti kövek teljesen benőttek,
+   * a front magasságában lévők részben, az alattuk lévők még tiszták.
+   * A minta a kő tetejétől (gyökér) indul, ezért a kinövés mértéke = a kő front fölötti hányada.
+   */
+  private growVein(item: Item) {
     const vein = item.vein;
-    if (!item.mesh.visible || !vein.mesh.visible || vein.progress >= 1) return;
-    if (!vein.started) {
-      if (item.mesh.position.y + item.halfHeight < cameraY - VEIN_START_BELOW) return; // még nem látszik
-      vein.started = true;
-    }
-    if (vein.delay > 0) {
-      vein.delay -= dt;
-      return;
-    }
-    vein.progress = Math.min(1, vein.progress + dt / vein.duration);
-    vein.material.alphaTest = thresholdFor(vein.progress);
+    if (!item.mesh.visible || !vein.mesh.visible) return;
+    const top = item.mesh.position.y + item.halfHeight;
+    const progress = clamp01((top - this.rootFront) / (2 * item.halfHeight));
+    if (Math.abs(progress - vein.progress) < 0.002) return; // nincs érdemi változás
+    vein.progress = progress;
+    vein.material.alphaTest = thresholdFor(progress);
   }
 
   /**

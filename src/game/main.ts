@@ -70,7 +70,7 @@ export function mountGame(root: HTMLElement) {
         bestEl.textContent = String(best);
       }
       finalEl.textContent = String(g.score);
-      reasonEl.textContent = reason === 'danger' ? 'Piros zónára estél.' : 'Kétszer pattantál ugyanazon a szinten.';
+      reasonEl.textContent = reason === 'danger' ? 'Piros zónára estél.' : 'Háromszor pattantál ugyanazon a szinten.';
       overEl.hidden = false;
       restartBtn.focus();
     };
