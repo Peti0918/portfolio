@@ -31,6 +31,7 @@ import {
   POLE_RADIUS,
   TOWER_RADIUS,
 } from './config';
+import { CaveLayer } from './cave';
 import { platformTop, type Game } from './game';
 import { TAU, arcContains, norm, type Arc, type LevelData } from './levels';
 
@@ -66,6 +67,7 @@ export class GameRenderer {
   private levelMeshes = new Map<number, Group>();
   private cameraY = 0;
   private bg = BG_TOP.clone();
+  private cave = new CaveLayer(); // háttér: cseppkövek, kőtornyok
 
   private mats = {
     platform: new MeshStandardMaterial({ color: COLORS.platform, roughness: 0.7 }),
@@ -99,12 +101,14 @@ export class GameRenderer {
     this.pole = new Mesh(new CylinderGeometry(POLE_RADIUS, POLE_RADIUS, 80, 24), this.mats.pole);
     this.scene.add(this.pole);
     this.scene.add(this.tower);
+    this.scene.add(this.cave.group);
 
     // A labda a világban mindig a 0 szögnél van: (sin 0, cos 0) · távolság = (0, 0, d)
     this.ball = new Mesh(new SphereGeometry(BALL_RADIUS, 24, 16), this.mats.ball);
     this.ball.position.set(0, 0, BALL_DISTANCE);
     this.scene.add(this.ball);
 
+    this.cave.reset(this.cameraY);
     this.resize();
   }
 
@@ -117,6 +121,7 @@ export class GameRenderer {
     this.ballDark = darkness(game.level);
     this.paintBall();
     this.cameraY = platformTop(game.level);
+    this.cave.reset(this.cameraY);
   }
 
   resize() {
@@ -151,6 +156,7 @@ export class GameRenderer {
     this.camera.position.set(0, this.cameraY + 5, 9);
     this.camera.lookAt(0, this.cameraY - 1.5, 0);
     this.pole.position.y = this.cameraY - 20;
+    this.cave.update(this.cameraY);
 
     // Háttérszín a mélység szerint
     this.bg.copy(BG_TOP).lerp(BG_HELL, Math.min(1, game.level / HELL_DEPTH));
