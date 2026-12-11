@@ -63,7 +63,8 @@ export function mountGame(root: HTMLElement) {
     };
     g.onDeath = (reason) => {
       sound.death();
-      if (reason === 'danger') renderer.splat(g, true); // a piros zónán is ott marad a nyoma
+      // a piros zónán is ott marad a nyoma (de ha alulról érte, a szint aljára nem fröccsenhet)
+      if (reason === 'danger' && !g.diedFromBelow) renderer.splat(g, true);
       if (g.score > best && !g.usedGodMode) {
         best = g.score;
         localStorage.setItem(BEST_KEY, String(best));

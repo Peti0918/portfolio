@@ -43,6 +43,8 @@ export class Game {
   readonly seed: number;
   status: GameStatus = 'playing';
   deathReason: DeathReason | null = null;
+  /** Alulról, a fölötte lévő szint aljához érve halt meg (oda nem kerül festék). */
+  diedFromBelow = false;
 
   level = 0; // a szint, amelyik felett a labda éppen van
   score = 0; // szintenként 1 pont
@@ -194,7 +196,7 @@ export class Game {
    *  - a szint teteje / alja: egyenesen fel / le lök
    *  - a lyuk lekerekített sarkai (fent és lent): a saroktól a labda felé mutató irányba lök → ferdén pattan
    *  - a lyuk fala: vízszintesen lök (ha forgatás közben a fal nekimegy a labdának)
-   * A piros zóna csak a szint tetején van: a teteje vagy a felső sarka öl, az alja nem.
+   * A piros zóna a szint teljes vastagságán át ér: a teteje, az alja, a sarkai és a fala is öl.
    */
   private collidePlatform(index: number) {
     const level = this.levels[index];
@@ -216,7 +218,10 @@ export class Game {
         }
       } else {
         const pen = this.ballY + r - bottom; // alulról ütközik a szint aljának (plafon)
-        if (pen > 0) this.resolve(0, -1, pen, false);
+        if (pen > 0) {
+          if (this.inDanger(index, a)) return this.die('danger', true); // a piros zóna alulról is öl
+          this.resolve(0, -1, pen, false);
+        }
       }
       return;
     }
@@ -238,7 +243,7 @@ export class Game {
       const dy = this.ballY - (upper ? topCornerY : bottomCornerY);
       const dist = Math.hypot(d, dy);
       if (dist < R && dist > 1e-6) {
-        if (upper && this.inDanger(index, solidSide)) return this.die('danger');
+        if (this.inDanger(index, solidSide)) return this.die('danger', !upper); // fent és lent is öl
         this.resolve((dir * d) / dist, dy / dist, R - dist, paint && upper);
       }
     } else if (d < R) {
@@ -306,7 +311,8 @@ export class Game {
     this.onLevelPassed?.(this.level);
   }
 
-  private die(reason: DeathReason) {
+  private die(reason: DeathReason, fromBelow = false) {
+    this.diedFromBelow = fromBelow;
     this.status = 'dead';
     this.deathReason = reason;
     this.onDeath?.(reason);
