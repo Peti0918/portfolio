@@ -73,7 +73,9 @@ export class Game {
 
   /** Eseményfigyelők a megjelenítéshez (hang, effekt, kijelzés) */
   /** strength: a becsapódás ereje 0..1 (a festék, a hang és az összenyomódás ehhez igazodik) */
-  onBounce?: (level: number, strength: number) => void;
+  /** paint: hagyhat-e festékfoltot (a plafonnak ütközésnél nem) */
+  onBounce?: (level: number, strength: number, paint: boolean) => void;
+  /** A labda másik szintre került (lefelé vagy felfelé); a pontszám = a szint. */
   onLevelPassed?: (level: number) => void;
   onDeath?: (reason: DeathReason) => void;
 
@@ -159,6 +161,8 @@ export class Game {
 
     // Átért a szinten (a közepe a szint alja alá került) → következő szint
     while (this.ballY < platformTop(this.level) - PLATFORM_HEIGHT) this.passLevel();
+    // Visszarepült a felső szint lyukán (a közepe a felső szint alja fölé került) → egy szinttel feljebb
+    while (this.level > 0 && this.ballY >= platformTop(this.level - 1) - PLATFORM_HEIGHT) this.climbLevel();
     if (this.godMode) return; // God módban semmivel nem ütközik
 
     // Ellenkormányzás: a kamera a labdát követi, ezért a képen a torony így pörög:
@@ -173,7 +177,8 @@ export class Game {
     }
 
     this.resting = false;
-    this.collide();
+    this.collidePlatform(this.level); // az alatta lévő szint (teteje, sarkai, falai)
+    if (this.level > 0 && this.status === 'playing') this.collidePlatform(this.level - 1); // a fölötte lévő (alja)
 
     // Ha a szinten fekszik/gurul, a súrlódás lassan megállítja (a világhoz képest:
     // a torony forog alatta, de nem viszi magával – így lehet alá forgatni a lyukat)
@@ -184,30 +189,39 @@ export class Game {
   }
 
   /**
-   * Ütközés a jelenlegi szinttel. Három eset:
-   *  - a szint teteje: egyenesen felfelé lök (mint eddig)
-   *  - a lyuk lekerekített sarka: a saroktól a labda felé mutató irányba lök → ferdén pattan
+   * Ütközés egy szinttel. A szint egy vízszintes "lap" (teteje és alja), benne a lyuk.
+   * Esetek:
+   *  - a szint teteje / alja: egyenesen fel / le lök
+   *  - a lyuk lekerekített sarkai (fent és lent): a saroktól a labda felé mutató irányba lök → ferdén pattan
    *  - a lyuk fala: vízszintesen lök (ha forgatás közben a fal nekimegy a labdának)
+   * A piros zóna csak a szint tetején van: a teteje vagy a felső sarka öl, az alja nem.
    */
-  private collide() {
-    const level = this.levels[this.level];
+  private collidePlatform(index: number) {
+    const level = this.levels[index];
     const gap = level.gap;
-    const top = platformTop(this.level);
+    const top = platformTop(index);
     const bottom = top - PLATFORM_HEIGHT;
+    const middle = (top + bottom) / 2;
     const r = BALL_RADIUS;
     const a = this.ballLocalAngle();
+    const paint = index === this.level; // festék csak az alattunk lévő szint tetejére/szélére kerülhet
 
-    // 1. A szint teteje (ha a labda közepe nem a lyuk fölött van)
+    // 1. Tető vagy alj (ha a labda közepe nem a lyuk fölött/alatt van)
     if (!arcContains(gap, a)) {
-      const pen = top + r - this.ballY;
-      if (pen > 0 && this.ballY > bottom) {
-        if (this.inDanger(a)) return this.die('danger');
-        this.resolve(0, 1, pen);
+      if (this.ballY >= middle) {
+        const pen = top + r - this.ballY;
+        if (pen > 0) {
+          if (this.inDanger(index, a)) return this.die('danger');
+          this.resolve(0, 1, pen, paint);
+        }
+      } else {
+        const pen = this.ballY + r - bottom; // alulról ütközik a szint aljának (plafon)
+        if (pen > 0) this.resolve(0, -1, pen, false);
       }
       return;
     }
 
-    // 2–3. A labda közepe a lyuk fölött van: a két szél közül a közelebbit vizsgáljuk.
+    // 2–3. A labda közepe a lyuk vonalában van: a két szél közül a közelebbit vizsgáljuk.
     // d: a labda közepe ennyire van a szél vonalától, a lyuk belseje felé (ívhosszban)
     // dir: merre van a lyuk a szélhez képest (+1: növekvő szög felé, −1: csökkenő felé)
     const toStart = norm(a - gap.start) * BALL_DISTANCE;
@@ -216,19 +230,21 @@ export class Game {
     const solidSide = edgeAngle - dir * 0.001; // a szél tömör oldala (piros zóna-e?)
 
     const R = r + EDGE_RADIUS; // a labda és a lekerekítés középpontjának legkisebb távolsága
-    const cornerY = top - EDGE_RADIUS; // a lekerekítés középpontja: a szél vonalán, a tető alatt
-    if (this.ballY > cornerY) {
+    const topCornerY = top - EDGE_RADIUS; // a felső lekerekítés középpontja: a szél vonalán, a tető alatt
+    const bottomCornerY = bottom + EDGE_RADIUS; // az alsó lekerekítésé: az alj fölött
+    if (this.ballY > topCornerY || this.ballY < bottomCornerY) {
       // Sarok: körív, a középpontjától a labda felé mutat a lökés iránya
-      const dy = this.ballY - cornerY;
+      const upper = this.ballY > topCornerY;
+      const dy = this.ballY - (upper ? topCornerY : bottomCornerY);
       const dist = Math.hypot(d, dy);
       if (dist < R && dist > 1e-6) {
-        if (this.inDanger(solidSide)) return this.die('danger');
-        this.resolve((dir * d) / dist, dy / dist, R - dist);
+        if (upper && this.inDanger(index, solidSide)) return this.die('danger');
+        this.resolve((dir * d) / dist, dy / dist, R - dist, paint && upper);
       }
-    } else if (this.ballY > bottom + EDGE_RADIUS - r && d < R) {
+    } else if (d < R) {
       // Fal: vízszintesen, a lyuk belseje felé lök
-      if (this.inDanger(solidSide)) return this.die('danger');
-      this.resolve(dir, 0, R - d);
+      if (this.inDanger(index, solidSide)) return this.die('danger');
+      this.resolve(dir, 0, R - d, paint);
     }
   }
 
@@ -237,8 +253,9 @@ export class Game {
    * pen: ennyivel lóg bele a labda a szintbe.
    * A szint mozog (forog), ezért a sebességet a szinthez KÉPEST számoljuk:
    * a merőleges rész megfordul és csillapodik, a párhuzamos rész megmarad.
+   * paint: hagyhat-e festékfoltot (a plafonon nem, mert az a szint alja, onnan nem látszana)
    */
-  private resolve(nx: number, ny: number, pen: number) {
+  private resolve(nx: number, ny: number, pen: number, paint: boolean) {
     // 1. Kitoljuk a labdát a szintből
     this.ballAngle += (nx * pen) / BALL_DISTANCE;
     this.ballY += ny * pen;
@@ -265,12 +282,20 @@ export class Game {
 
     if (rebound >= REST_SPEED) {
       this.bounces++;
-      this.onBounce?.(this.level, Math.min(1, impact / IMPACT_REF));
+      this.onBounce?.(this.level, Math.min(1, impact / IMPACT_REF), paint);
     }
   }
 
-  private inDanger(angle: number): boolean {
-    return this.levels[this.level].dangers.some((d) => arcContains(d, angle));
+  private inDanger(index: number, angle: number): boolean {
+    return this.levels[index].dangers.some((d) => arcContains(d, angle));
+  }
+
+  /** Visszarepült egy szinttel feljebb: a pontszám is követi. */
+  private climbLevel() {
+    this.level--;
+    this.score = this.level;
+    this.bounces = 0;
+    this.onLevelPassed?.(this.level);
   }
 
   private passLevel() {

@@ -57,8 +57,8 @@ export function mountGame(root: HTMLElement) {
       scoreEl.textContent = String(level);
       hintEl.hidden = true;
     };
-    g.onBounce = (level, strength) => {
-      renderer.splat(g, false, strength);
+    g.onBounce = (level, strength, paint) => {
+      if (paint) renderer.splat(g, false, strength); // a plafonra nem fröccsen festék
       sound.bounce(level, strength);
     };
     g.onDeath = (reason) => {
