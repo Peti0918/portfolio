@@ -156,7 +156,7 @@ export class GameRenderer {
     this.camera.position.set(0, this.cameraY + 5, 9);
     this.camera.lookAt(0, this.cameraY - 1.5, 0);
     this.pole.position.y = this.cameraY - 20;
-    this.cave.update(this.cameraY);
+    this.cave.update(this.cameraY, dt);
 
     // Háttérszín a mélység szerint
     this.bg.copy(BG_TOP).lerp(BG_HELL, Math.min(1, game.level / HELL_DEPTH));

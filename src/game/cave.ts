@@ -8,25 +8,32 @@
 //    és lekerül a sor aljára. Így végtelennek tűnik a barlang. A fal ugyanígy, darabokból áll.
 //  - A kövek NEM forognak a toronnyal (a barlang áll, csak a torony forog).
 //    A mélységérzetet a perspektíva adja: a távoli kövek lassabban úsznak felfelé.
+//  - Lefelé futó L-System erek: minden kövön van egy második, ugyanolyan alakú réteg, amire
+//    a "születési térkép" (veins.ts) van ráhúzva. Az anyag `alphaTest` küszöbét lassan csökkentjük,
+//    így az ér a gyökértől az ágak mentén "kinő" a kövön – egyetlen szám animálásával.
 //  - Térhatás: a csúcsok színe ("vertex color") árnyékolja a követ: a mélyedések sötétebbek,
 //    a kidudorodások és a nedves hegyek világosabbak (egyszerű "ambient occlusion").
 
 import {
   BackSide,
   BufferGeometry,
+  CanvasTexture,
+  Color,
   CylinderGeometry,
   Float32BufferAttribute,
   Group,
   LatheGeometry,
   Mesh,
   MeshStandardMaterial,
+  RepeatWrapping,
   Vector2,
 } from 'three';
 import { LEVEL_SPACING } from './config';
+import { createVeinTexture, PATTERNS, thresholdFor } from './veins';
 
 // ---------- Hangolható értékek ----------
-export const CAVE_START = 100; // ettől a szinttől jelennek meg a kövek
-const CAVE_FULL = 150; // itt éri el a teljes sűrűséget
+export const CAVE_START = 10; // ettől a szinttől jelennek meg a kövek
+const CAVE_FULL = 40; // itt éri el a teljes sűrűséget
 const POOL_SIZE = 55; // ennyi kő létezik egyszerre
 const ABOVE = 16; // a kamera fölött ennyi egységgel már nem látszik → újrahasznosítható
 const SPAN = 64; // ekkora függőleges sávban vannak a kövek
@@ -35,14 +42,20 @@ const MIN_RADIUS = 5.5; // a torony tengelyétől mért távolság
 const FRONT_FREE = (70 * Math.PI) / 180;
 
 // Barlangfal: a sugara a mélységgel szűkül (tágas aknából barlangba érünk)
-const WALL_OPEN_LEVEL = 60; // itt még nagyon messze van (beleveszik a ködbe)
-const WALL_CLOSED_LEVEL = 110; // itt éri el a végleges méretét
+const WALL_OPEN_LEVEL = 0; // itt még nagyon messze van (beleveszik a ködbe)
+const WALL_CLOSED_LEVEL = 25; // itt éri el a végleges méretét
 const WALL_FAR = 70;
 const WALL_NEAR = 15;
 const WALL_SEGMENTS = 4; // ennyi fal-darab van egyszerre
 const WALL_SEG_HEIGHT = 22;
 
 const ROCK_COLOR = '#7a6a5e'; // a csúcsszínek ezt sötétítik/világosítják
+
+// Erek: a kövek ennyied részén fut végig minta; a színe a mélységgel zöldből izzó narancsba vált
+const VEIN_CHANCE = 0.8;
+const VEIN_TOP = new Color('#7dff5a'); // a barlang tetején: élő, zöld gyökérzet
+const VEIN_DEEP = new Color('#ff5a14'); // mélyen: izzó, lávaszerű erek
+const VEIN_START_BELOW = 28; // ha a kő ennyivel a kamera alatt van, már látszik → indul a kinövés
 
 type Kind = 'stalactite' | 'stalagmite' | 'column';
 
@@ -54,6 +67,22 @@ interface Shape {
 interface Item {
   mesh: Mesh;
   halfHeight: number; // a jelenlegi méretezéssel
+  vein: Vein;
+}
+
+interface Vein {
+  mesh: Mesh; // a kő gyereke: ugyanaz az alak, rajta a minta
+  material: MeshStandardMaterial; // kövenként saját, mert mindegyik a saját ütemében nő
+  started: boolean; // elindult-e már a kinövés
+  delay: number; // indulás előtti várakozás (mp), hogy ne egyszerre villanjanak fel
+  duration: number; // ennyi idő alatt fut végig (mp)
+  progress: number; // 0 = semmi, 1 = a teljes minta
+}
+
+/** Az erek színe egy adott szinten: logaritmikusan, a 10. szinten zöld, az 1000. körül izzó narancs. */
+function veinColor(level: number): Color {
+  const t = clamp01(Math.log10(Math.max(1, level / CAVE_START)) / 2);
+  return VEIN_TOP.clone().lerpHSL(VEIN_DEEP, t);
 }
 
 /** A barlangfal sugara egy adott magasságban (világ y). */
@@ -84,6 +113,15 @@ export class CaveLayer {
     side: BackSide, // belülről nézzük a "csövet"
   });
 
+  // A 4 féle L-System minta textúrája; az összes kő ezeken osztozik
+  private veinTextures: CanvasTexture[] = PATTERNS.map((pattern) => {
+    const texture = createVeinTexture(pattern);
+    texture.flipY = false; // a vászon teteje legyen v = 0, azaz a kő teteje (a gyökér ott van)
+    texture.wrapS = RepeatWrapping;
+    texture.repeat.set(2, 1); // körben kétszer, hogy a kő minden oldalán legyen minta
+    return texture;
+  });
+
   constructor() {
     this.bank = {
       stalactite: Array.from({ length: 8 }, () => buildShape('stalactite')),
@@ -93,7 +131,20 @@ export class CaveLayer {
     for (let i = 0; i < POOL_SIZE; i++) {
       const mesh = new Mesh(this.bank.stalactite[0].geometry, this.material);
       this.group.add(mesh);
-      this.items.push({ mesh, halfHeight: 0 });
+      const material = new MeshStandardMaterial({
+        roughness: 0.5,
+        emissiveIntensity: 1.3, // világít: a köd és a sötét kő előtt is jól látszik
+        alphaMap: this.veinTextures[0],
+        alphaTest: thresholdFor(0),
+        // ugyanaz a felület, mint a kőé: a polygonOffset miatt az ér "nyer" a mélységvizsgálatban
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -4,
+      });
+      const veinMesh = new Mesh(mesh.geometry, material);
+      mesh.add(veinMesh); // gyerek: a kővel együtt mozog, forog, méreteződik
+      const vein: Vein = { mesh: veinMesh, material, started: false, delay: 0, duration: 1, progress: 0 };
+      this.items.push({ mesh, halfHeight: 0, vein });
     }
     for (let i = 0; i < WALL_SEGMENTS; i++) {
       // Saját geometria darabonként, mert a csúcsait a világbeli helyéhez igazítjuk
@@ -114,13 +165,14 @@ export class CaveLayer {
     for (const wall of this.walls) this.placeWall(wall);
   }
 
-  update(cameraY: number) {
+  update(cameraY: number, dt: number) {
     // Ha a sor alja nagyon lemaradt (pl. nagy ugrás), ugorjunk a kamera után.
     // A sor alja normál esetben kb. SPAN-nyira van a látótér teteje alatt.
     if (this.nextY > cameraY + ABOVE - SPAN * 0.5) this.nextY = cameraY + ABOVE - SPAN;
     for (const item of this.items) {
       const bottom = item.mesh.position.y - item.halfHeight;
       if (bottom > cameraY + ABOVE) this.respawn(item);
+      else this.growVein(item, cameraY, dt);
     }
 
     const wallSpan = WALL_SEGMENTS * WALL_SEG_HEIGHT;
@@ -158,6 +210,20 @@ export class CaveLayer {
     const shape = pick(this.bank[kind]);
     item.mesh.geometry = shape.geometry;
 
+    // Ér: véletlen minta, a mélységhez illő szín, nulláról induló kinövés
+    const vein = item.vein;
+    vein.mesh.visible = Math.random() < VEIN_CHANCE;
+    vein.mesh.geometry = shape.geometry;
+    vein.material.alphaMap = pick(this.veinTextures);
+    const color = veinColor(level);
+    vein.material.color.copy(color);
+    vein.material.emissive.copy(color);
+    vein.started = false;
+    vein.progress = 0;
+    vein.delay = Math.random() * 1.5;
+    vein.duration = 3 + Math.random() * 3;
+    vein.material.alphaTest = thresholdFor(0);
+
     // Mélyebben egyre nagyobbak (logaritmikusan, hogy ne nőjenek a végtelenségig)
     const grow = 1 + 0.25 * Math.log10(Math.max(1, level / CAVE_START));
     const s = grow * (0.7 + Math.random() * 0.6);
@@ -165,6 +231,22 @@ export class CaveLayer {
     item.halfHeight = shape.halfHeight * s;
     item.mesh.position.set(dist * Math.sin(angle), y, dist * Math.cos(angle));
     item.mesh.rotation.y = Math.random() * Math.PI * 2;
+  }
+
+  /** Az ér kinövése: amikor a kő látótérbe ér, kis késéssel 3–6 mp alatt végigfut rajta a minta. */
+  private growVein(item: Item, cameraY: number, dt: number) {
+    const vein = item.vein;
+    if (!item.mesh.visible || !vein.mesh.visible || vein.progress >= 1) return;
+    if (!vein.started) {
+      if (item.mesh.position.y + item.halfHeight < cameraY - VEIN_START_BELOW) return; // még nem látszik
+      vein.started = true;
+    }
+    if (vein.delay > 0) {
+      vein.delay -= dt;
+      return;
+    }
+    vein.progress = Math.min(1, vein.progress + dt / vein.duration);
+    vein.material.alphaTest = thresholdFor(vein.progress);
   }
 
   /**
