@@ -28,7 +28,7 @@ import {
   RepeatWrapping,
   Vector2,
 } from 'three';
-import { LEVEL_SPACING } from './config';
+import { LEVEL_SPACING, TOWER_RADIUS } from './config';
 import { createVeinTexture, PATTERNS, thresholdFor } from './veins';
 
 // ---------- Hangolható értékek ----------
@@ -37,7 +37,7 @@ const CAVE_FULL = 40; // itt éri el a teljes sűrűséget
 const POOL_SIZE = 55; // ennyi kő létezik egyszerre
 const ABOVE = 16; // a kamera fölött ennyi egységgel már nem látszik → újrahasznosítható
 const SPAN = 64; // ekkora függőleges sávban vannak a kövek
-const MIN_RADIUS = 5.5; // a torony tengelyétől mért távolság
+const TOWER_CLEARANCE = 0.6; // ennyi hely marad legalább a kő és a torony pereme között
 // A kamera felőli oldalon (±70°) nincs kő, hogy ne takarja el a játékot
 const FRONT_FREE = (70 * Math.PI) / 180;
 
@@ -49,19 +49,20 @@ const WALL_NEAR = 15;
 const WALL_SEGMENTS = 4; // ennyi fal-darab van egyszerre
 const WALL_SEG_HEIGHT = 22;
 
-const ROCK_COLOR = '#7a6a5e'; // a csúcsszínek ezt sötétítik/világosítják
+const ROCK_COLOR = '#f2edea'; // a csúcsszínek ezt sötétítik/világosítják
 
 // Erek: a kövek ennyied részén fut végig minta; a színe a mélységgel zöldből izzó narancsba vált
-const VEIN_CHANCE = 0.8;
-const VEIN_TOP = new Color('#7dff5a'); // a barlang tetején: élő, zöld gyökérzet
-const VEIN_DEEP = new Color('#ff5a14'); // mélyen: izzó, lávaszerű erek
-const VEIN_START_BELOW = 28; // ha a kő ennyivel a kamera alatt van, már látszik → indul a kinövés
+const VEIN_CHANCE = 0.9;
+const VEIN_TOP = new Color('#ff0000'); // ez nem gyökér, nem tudjuk mi ez valójában.
+const VEIN_DEEP = new Color('#8c0000'); // sötétebb, vér szín
+const VEIN_START_BELOW = 10; // ha a kő ennyivel a kamera alatt van, már látszik → indul a kinövés
 
 type Kind = 'stalactite' | 'stalagmite' | 'column';
 
 interface Shape {
   geometry: BufferGeometry;
   halfHeight: number; // a geometria középpontja körül ±halfHeight magas
+  reach: number; // a legtávolabbi pontja ennyire van a saját függőleges tengelyétől (görbülettel együtt)
 }
 
 interface Item {
@@ -194,21 +195,34 @@ export class CaveLayer {
     item.halfHeight = 0;
     if (!item.mesh.visible) return;
 
-    // Hely: a torony körül, de a kamera felőli oldalt szabadon hagyva.
-    // Kb. a harmaduk a fal tövébe kerül, így a kövek "a falból nőnek ki".
-    const wallR = wallRadius(y);
-    const nearWall = Math.random() < 0.35;
-    const maxR = wallR - 1;
-    const dist = nearWall ? maxR - Math.random() * 2.5 : MIN_RADIUS + Math.random() * (maxR - MIN_RADIUS);
-    const side = Math.random() < 0.5 ? -1 : 1;
-    const angle = side * (FRONT_FREE + Math.random() * (Math.PI - FRONT_FREE)); // a +z (kamera) iránytól mérve
-
     // Fajta: a fal mellett több a hosszú torony (mintha a fal része lenne)
+    const nearWall = Math.random() < 0.35;
     const r = Math.random();
     const columnChance = nearWall ? 0.4 : 0.15;
     const kind: Kind = r < columnChance ? 'column' : r < columnChance + (1 - columnChance) / 2 ? 'stalactite' : 'stalagmite';
     const shape = pick(this.bank[kind]);
     item.mesh.geometry = shape.geometry;
+
+    // Méret: mélyebben egyre nagyobbak (logaritmikusan, hogy ne nőjenek a végtelenségig)
+    const grow = 1 + 0.25 * Math.log10(Math.max(1, level / CAVE_START));
+    const s = grow * (0.7 + Math.random() * 0.6);
+    const sx = s * (0.8 + Math.random() * 0.4);
+    const sz = s * (0.8 + Math.random() * 0.4);
+    item.mesh.scale.set(sx, s, sz);
+    item.halfHeight = shape.halfHeight * s;
+
+    // Hely: a kő legtávolabbi pontja (reach) se érjen bele a toronyba,
+    // és a kamera felőli szabad sávba se lógjon be. Közel lehet, de nem érhet hozzá.
+    const reach = shape.reach * Math.max(sx, sz);
+    const minDist = TOWER_RADIUS + TOWER_CLEARANCE + reach;
+    const maxDist = Math.max(minDist, wallRadius(y) - 1); // kb. a harmaduk a fal tövébe kerül
+    const dist = nearWall ? Math.max(minDist, maxDist - Math.random() * 2.5) : minDist + Math.random() * (maxDist - minDist);
+    // a szabad sáv szélétől is legalább `reach` távolságra legyen a közepe
+    const minAngle = Math.min(Math.PI, FRONT_FREE + Math.asin(Math.min(1, reach / dist)));
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const angle = side * (minAngle + Math.random() * (Math.PI - minAngle)); // a +z (kamera) iránytól mérve
+    item.mesh.position.set(dist * Math.sin(angle), y, dist * Math.cos(angle));
+    item.mesh.rotation.y = Math.random() * Math.PI * 2;
 
     // Ér: véletlen minta, a mélységhez illő szín, nulláról induló kinövés
     const vein = item.vein;
@@ -223,14 +237,6 @@ export class CaveLayer {
     vein.delay = Math.random() * 1.5;
     vein.duration = 3 + Math.random() * 3;
     vein.material.alphaTest = thresholdFor(0);
-
-    // Mélyebben egyre nagyobbak (logaritmikusan, hogy ne nőjenek a végtelenségig)
-    const grow = 1 + 0.25 * Math.log10(Math.max(1, level / CAVE_START));
-    const s = grow * (0.7 + Math.random() * 0.6);
-    item.mesh.scale.set(s * (0.8 + Math.random() * 0.4), s, s * (0.8 + Math.random() * 0.4));
-    item.halfHeight = shape.halfHeight * s;
-    item.mesh.position.set(dist * Math.sin(angle), y, dist * Math.cos(angle));
-    item.mesh.rotation.y = Math.random() * Math.PI * 2;
   }
 
   /** Az ér kinövése: amikor a kő látótérbe ér, kis késéssel 3–6 mp alatt végigfut rajta a minta. */
@@ -312,6 +318,13 @@ function buildShape(kind: Kind): Shape {
     const ring = 1 + 0.1 * Math.sin(t * 23 + base * 9) + 0.06 * Math.sin(t * 51);
     profile.push(new Vector2(Math.max(0.002, radiusAt(t) * ring), height / 2 - t * height));
   }
+  // Zárt végek: a vastag végekre kis kupola kerül, ami a tengelyben (sugár = 0) záródik.
+  // Enélkül a kő vége nyitott "cső" lenne, és felülről belelátnánk (üregesnek tűnne).
+  const top = profile[0].x;
+  const bottom = profile[profile.length - 1].x;
+  profile.unshift(new Vector2(0, height / 2 + 0.3 * top), new Vector2(top * 0.75, height / 2 + 0.18 * top));
+  profile.push(new Vector2(bottom * 0.75, -height / 2 - 0.18 * bottom), new Vector2(0, -height / 2 - 0.3 * bottom));
+
   // A LatheGeometry alulról felfelé várja a pontokat; megfordítjuk, és a v-t később tükrözzük
   profile.reverse();
 
@@ -320,16 +333,18 @@ function buildShape(kind: Kind): Shape {
   const colors = new Float32Array(pos.count * 3);
 
   // Görbület: a tengely egy lágy ív mentén kitér oldalra (a vége felé jobban)
-  const bendX = (Math.random() - 0.5) * 0.35 * height;
-  const bendZ = (Math.random() - 0.5) * 0.35 * height;
+  const bendAmount = kind === 'column' ? 0.15 : 0.35; // a hosszú tornyok kevésbé hajlanak
+  const bendX = (Math.random() - 0.5) * bendAmount * height;
+  const bendZ = (Math.random() - 0.5) * bendAmount * height;
   const twist = (Math.random() - 0.5) * 1.2; // csavarodás a hossza mentén
   const seed = Math.random() * 100;
 
+  let reach = 0;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
-    const t = tOf(y);
+    const t = clamp01(tOf(y)); // a kupolák kicsit túlnyúlnak a 0..1 tartományon
     const a = Math.atan2(x, z) + twist * t;
 
     // Göcsörtök: a zaj csak a szögtől és a magasságtól függ (a szögben periodikus),
@@ -339,7 +354,10 @@ function buildShape(kind: Kind): Shape {
     // hegyes végnél (cseppkőnél) a görbület erősebb
     const tip = kind === 'stalactite' ? t : kind === 'stalagmite' ? 1 - t : Math.abs(2 * t - 1);
     const bend = tip * tip;
-    pos.setXYZ(i, x * k + bendX * bend, y, z * k + bendZ * bend);
+    const nx = x * k + bendX * bend;
+    const nz = z * k + bendZ * bend;
+    pos.setXYZ(i, nx, y, nz);
+    reach = Math.max(reach, Math.hypot(nx, nz));
 
     // Árnyékolás: mélyedés (bump < 0) sötét, dudor világos; a hegy nedves → világosabb
     const wet = kind === 'column' ? 0 : Math.max(0, tip - 0.6) * 0.9;
@@ -355,7 +373,7 @@ function buildShape(kind: Kind): Shape {
   for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
 
   geometry.computeVertexNormals();
-  return { geometry, halfHeight: height / 2 };
+  return { geometry, halfHeight: height / 2 + 0.3 * Math.max(top, bottom), reach };
 }
 
 /**
