@@ -44,7 +44,6 @@ const COLORS = {
   pole: '#2b2622',
   danger: '#e0322b',
   ballDead: '#e0322b',
-  paint: ['#d5b410', '#c9a40c', '#e0c22a'],
 };
 
 // A labda a mélységgel egyre sötétebb: 0. szint = hófehér, BLACK_LEVEL = teljesen fekete.
@@ -74,23 +73,9 @@ export class GameRenderer {
     pole: new MeshStandardMaterial({ color: COLORS.pole, roughness: 0.9 }),
     // Physical anyag: ennél a fényvisszaverés (specularIntensity) külön állítható
     ball: new MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.3, metalness: 0, specularIntensity: 1 }),
-    // Festék: a labda színének pár árnyalata, fényes ("nedves") felülettel.
-    // depthWrite: false + polygonOffset → a folt a szint lapján látszik, nem "harcol" vele.
-    paint: COLORS.paint.map(
-      (color) =>
-        new MeshStandardMaterial({
-          color,
-          roughness: 0.25,
-          depthWrite: false,
-          polygonOffset: true,
-          polygonOffsetFactor: -2,
-          polygonOffsetUnits: -2,
-          side: DoubleSide, // a vágás falára folyt részt is lássuk, bármerre néz
-        }),
-    ),
   };
-  // A repülő cseppeknek valódi mélységük van, ezért ezek a mélységpufferbe is írnak
-  private dropMats = COLORS.paint.map((color) => new MeshStandardMaterial({ color, roughness: 0.2 }));
+  // Festék anyagok szürkeárnyalatonként (64 fokozat), hogy ne kelljen minden folthoz újat létrehozni
+  private paintCache = new Map<number, Paint>();
   private stains: { mesh: Mesh; age: number }[] = []; // a még szétfutó foltok
   private drops: Drop[] = []; // a levegőben lévő cseppek
   private splatCount = 0;
@@ -243,14 +228,14 @@ export class GameRenderer {
     const cx = BALL_DISTANCE * Math.sin(a);
     const cz = BALL_DISTANCE * Math.cos(a);
     const top = surfaceTop(level, a);
-    const colorIndex = Math.floor(Math.random() * COLORS.paint.length);
+    const paintMat = this.paintFor(this.ballDark); // a festék színe = a labda mostani színe
 
     // 1. A fő paca, "ujjakkal" (kinyúló fröccscsíkokkal)
     // A festék a mélységgel fogy (ugyanazon a skálán, ahogy a labda sötétedik)
     const paint = 1 - darkness(game.level);
     if (paint < 0.02) return;
     const main = SPLAT_SIZE * paint * (0.85 + Math.random() * 0.3);
-    this.addStain(group, cx, cz, top, colorIndex, splatGeometry(cx, cz, level, main, { points: 48, fingers: 7 }));
+    this.addStain(group, cx, cz, top, splatGeometry(cx, cz, level, main, { points: 48, fingers: 7 }), paintMat);
 
     // 2. Szétrepülő cseppek: a legtöbb lassú és közeli, néhány gyors és messzire jut
     const count = Math.round((14 + Math.random() * 9) * paint);
@@ -258,14 +243,14 @@ export class GameRenderer {
       const phi = Math.random() * TAU;
       const speed = 0.8 + Math.random() ** 2 * 3.8; // vízszintes sebesség
       const size = 0.06 - (speed / 4.6) * 0.035 + Math.random() * 0.015; // a gyors cseppek kisebbek
-      const mesh = new Mesh(DROP_GEOMETRY, this.dropMats[colorIndex]);
+      const mesh = new Mesh(DROP_GEOMETRY, paintMat.drop);
       mesh.userData.shared = true; // a közös geometriát nem szabad szintenként felszabadítani
       mesh.position.set(cx + Math.cos(phi) * 0.15, top + 0.05, cz + Math.sin(phi) * 0.15);
       group.add(mesh);
       this.drops.push({
         mesh,
         level,
-        colorIndex,
+        paint: paintMat,
         size,
         age: 0,
         vel: new Vector3(Math.cos(phi) * speed, 1.2 + Math.random() * 2.6, Math.sin(phi) * speed),
@@ -274,8 +259,34 @@ export class GameRenderer {
   }
 
   /** Egy folt (fő paca vagy csepp nyoma) hozzáadása a szinthez. */
-  private addStain(group: Group, x: number, z: number, y: number, colorIndex: number, geo: BufferGeometry) {
-    const mesh = new Mesh(geo, this.mats.paint[colorIndex]);
+  /** A labda adott sötétségéhez tartozó festék (fröccs és csepp anyag). */
+  private paintFor(dark: number): Paint {
+    const key = Math.round(dark * 64);
+    let paint = this.paintCache.get(key);
+    if (!paint) {
+      const v = 1 - key / 64;
+      const color = new Color().setRGB(v, v, v, SRGBColorSpace);
+      paint = {
+        // fényes ("nedves") felület; depthWrite: false + polygonOffset → a folt a lapon látszik, nem "harcol" vele
+        stain: new MeshStandardMaterial({
+          color,
+          roughness: 0.25,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+          side: DoubleSide, // a falakra folyt részt is lássuk, bármerre néz
+        }),
+        // a repülő cseppeknek valódi mélységük van, ezek a mélységpufferbe is írnak
+        drop: new MeshStandardMaterial({ color, roughness: 0.2 }),
+      };
+      this.paintCache.set(key, paint);
+    }
+    return paint;
+  }
+
+  private addStain(group: Group, x: number, z: number, y: number, geo: BufferGeometry, paint: Paint) {
+    const mesh = new Mesh(geo, paint.stain);
     mesh.position.set(x, y + 0.005, z);
     mesh.renderOrder = ++this.splatCount; // a későbbi folt az előzőre kerül (nem villognak)
     mesh.userData.stain = true;
@@ -335,7 +346,7 @@ export class GameRenderer {
           dir,
           stretch: Math.min(2.5, hSpeed * 0.5),
         });
-        this.addStain(group, m.position.x, m.position.z, top, d.colorIndex, geo);
+        this.addStain(group, m.position.x, m.position.z, top, geo, d.paint);
         continue;
       }
       const hitLevelBelow = r < TOWER_RADIUS && m.position.y < -LEVEL_SPACING + PLATFORM_HEIGHT / 2;
@@ -366,11 +377,16 @@ const DROP_GEOMETRY = new SphereGeometry(1, 8, 6); // minden csepp ezt használj
 const UP = new Vector3(0, 1, 0);
 const TMP = new Vector3();
 
+interface Paint {
+  stain: MeshStandardMaterial; // a szinten maradó folt
+  drop: MeshStandardMaterial; // a repülő csepp
+}
+
 interface Drop {
   mesh: Mesh;
   vel: Vector3; // sebesség a szint saját koordinátáiban
   level: LevelData;
-  colorIndex: number;
+  paint: Paint;
   size: number;
   age: number;
 }
@@ -419,6 +435,7 @@ const BEVEL_PATH: Vec2[] = [
 const BEVEL_SEG = Math.hypot(BEVEL_PATH[1][0], BEVEL_PATH[1][1]); // mindkét szakasz ilyen hosszú
 const BEVEL_LEN = 2 * BEVEL_SEG;
 const MAX_FLOW = BEVEL_LEN + PLATFORM_HEIGHT - 2 * BEVEL; // a festék legfeljebb a fal aljáig folyik
+const RIM = TOWER_RADIUS - BEVEL; // itt ér véget a szint sík teteje, kívül már a lekerekítés jön
 const PAINT_EPS = 0.006; // ennyivel a felület fölött van a festék (ne villogjon)
 
 /**
@@ -451,8 +468,8 @@ function flowPoint(s: number): Vec2 {
  *     (Gauss-görbe alakú csúcsok, ezért a végük felé elvékonyodnak).
  *  2. A körvonalat a lyuk közelebbi szélénél kettévágjuk.
  *  3. Az innenső rész a szint tetejére kerül ("legyező": középpont + peremi pontok).
- *  4. A túllógó részt "ráhajtjuk" a vágás falára: amennyivel túllógott,
- *     annyit folyik lefelé (plusz egy kicsit, és néha egy-egy csorgás).
+ *  4. A túllógó részt "ráhajtjuk" a falra (a lyuk vágására és a torony külső palástjára):
+ *     amennyivel túllógott, annyit folyik lefelé (plusz egy kicsit, és néha egy-egy csorgás).
  * A csúcsok a folt közepéhez (cx, cz) képest relatívak.
  */
 function splatGeometry(cx: number, cz: number, level: LevelData, size: number, opts: BlobOptions): BufferGeometry {
@@ -509,13 +526,45 @@ function splatGeometry(cx: number, cz: number, level: LevelData, size: number, o
     if (arcContains(gap, ang)) {
       ang = norm(ang - gap.start) < norm(gap.start + gap.length - ang) ? gap.start : gap.start + gap.length;
     }
-    r = Math.min(TOWER_RADIUS - 0.04, Math.max(POLE_RADIUS, r));
+    r = Math.min(RIM, Math.max(POLE_RADIUS, r));
     positions.push(r * Math.sin(ang) - cx, 0, r * Math.cos(ang) - cz);
   }
   const m = top.length;
   for (let i = 0; i < m; i++) indices.push(0, 1 + ((i + 1) % m), 1 + i);
 
-  // ---- 4. Lefolyás a vágás falára ----
+  // ---- 4. Lefolyás a falakra ----
+  // Egy "csík" oszlopokból áll a perem mentén; minden oszlop a peremtől `h` hosszan folyik lefelé.
+  // A sorok a lekerekítés töréspontjainál vannak, hogy a háromszögek kövessék a felületet,
+  // és ne vágjanak bele a szintbe.
+  const ROWS = [0, BEVEL_SEG, BEVEL_LEN];
+  const strip = (cols: { edge: Vec2; out: Vec2; h: number }[]) => {
+    // Néhány keskeny csorgás, ami tovább folyik lefelé
+    const drips = Array.from({ length: Math.floor(Math.random() * 3) }, () => ({
+      at: Math.random() * (cols.length - 1),
+      width: 0.6 + Math.random() * 1.5, // oszlopban mérve
+      length: 0.04 + Math.random() * 0.12,
+    }));
+    const base = positions.length / 3;
+    cols.forEach((c, j) => {
+      let h = c.h * 1.3; // a festék kicsit tovább folyik, mint amennyit túllógott
+      if (h > 0.005) for (const d of drips) h += d.length * Math.exp(-(((j - d.at) / d.width) ** 2));
+      h = Math.min(h, MAX_FLOW);
+      for (const sv of [...ROWS.map((r) => Math.min(h, r)), h]) {
+        const [off, drop] = flowPoint(sv);
+        positions.push(c.edge[0] + off * c.out[0] - cx, -0.005 - drop, c.edge[1] + off * c.out[1] - cz);
+      }
+    });
+    const R = ROWS.length + 1; // csúcsok oszloponként
+    for (let j = 0; j < cols.length - 1; j++) {
+      for (let k = 0; k < R - 1; k++) {
+        const a = base + j * R + k;
+        const b = a + R;
+        indices.push(a, b, b + 1, a, b + 1, a + 1);
+      }
+    }
+  };
+
+  // 4a. A lyuk vágásának fala
   const over = flows ? clipHalfPlane(outline, across) : [];
   if (over.length >= 3) {
     let umin = Infinity;
@@ -525,10 +574,10 @@ function splatGeometry(cx: number, cz: number, level: LevelData, size: number, o
       umax = Math.max(umax, along(p));
     }
     umin = Math.max(umin, POLE_RADIUS);
-    umax = Math.min(umax, TOWER_RADIUS - BEVEL - 0.01);
+    umax = Math.min(umax, RIM - 0.01);
 
     if (umax - umin > 0.01) {
-      // A túllógás mélysége egy adott sugárnál: a függőleges egyenes és a sokszög metszéseiből a legnagyobb
+      // A túllógás mélysége egy adott sugárnál: a vágásra merőleges egyenes és a sokszög metszéseiből a legnagyobb
       const overhang = (u: number) => {
         let best = 0;
         for (let i = 0; i < over.length; i++) {
@@ -542,36 +591,61 @@ function splatGeometry(cx: number, cz: number, level: LevelData, size: number, o
         }
         return best;
       };
-      // Néhány keskeny csorgás, ami tovább folyik lefelé
-      const drips = Array.from({ length: Math.floor(Math.random() * 3) }, () => ({
-        at: umin + Math.random() * (umax - umin),
-        width: 0.015 + Math.random() * 0.03,
-        length: 0.04 + Math.random() * 0.12,
-      }));
-
-      // Rács: oszlopok a vágás mentén, sorok lefelé. A sorok a lekerekítés töréspontjainál vannak,
-      // hogy a háromszögek kövessék a felületet, és ne vágjanak bele a szintbe.
       const COLS = 16;
-      const rows = [0, BEVEL_SEG, BEVEL_LEN];
-      const base = positions.length / 3;
-      for (let j = 0; j <= COLS; j++) {
-        const u = umin + ((umax - umin) * j) / COLS;
-        let h = overhang(u) * 1.3; // a festék kicsit tovább folyik, mint amennyit túllógott
-        if (h > 0.005) for (const d of drips) h += d.length * Math.exp(-(((u - d.at) / d.width) ** 2));
-        h = Math.min(h, MAX_FLOW);
-        for (const s of [...rows.map((r) => Math.min(h, r)), h]) {
-          const [off, drop] = flowPoint(s);
-          positions.push(u * e[0] + off * n[0] - cx, -0.005 - drop, u * e[1] + off * n[1] - cz);
+      strip(
+        Array.from({ length: COLS + 1 }, (_, j) => {
+          const u = umin + ((umax - umin) * j) / COLS;
+          return { edge: [u * e[0], u * e[1]] as Vec2, out: n, h: overhang(u) };
+        }),
+      );
+    }
+  }
+
+  // 4b. A torony külső palástja: ami a peremen túllógott, az lefolyik az oldalán
+  if (surfaceTop(level, centerAng) === flat) {
+    // Milyen szögtartományban lóg túl a folt? (a folt közepéhez mért szögkülönbségben)
+    const rel = (p: Vec2) => Math.atan2(Math.sin(Math.atan2(p[0], p[1]) - centerAng), Math.cos(Math.atan2(p[0], p[1]) - centerAng));
+    let dmin = Infinity;
+    let dmax = -Infinity;
+    outline.forEach((p, i) => {
+      const q = outline[(i + 1) % outline.length];
+      if (Math.hypot(p[0], p[1]) > RIM || Math.hypot(q[0], q[1]) > RIM) {
+        for (const x of [p, q]) {
+          dmin = Math.min(dmin, rel(x));
+          dmax = Math.max(dmax, rel(x));
         }
       }
-      const R = rows.length + 1; // csúcsok oszloponként
-      for (let j = 0; j < COLS; j++) {
-        for (let k = 0; k < R - 1; k++) {
-          const a = base + j * R + k;
-          const b = a + R;
-          indices.push(a, b, b + 1, a, b + 1, a + 1);
+    });
+
+    if (dmax > dmin) {
+      // A sugár irányú egyenes és a körvonal legtávolabbi metszéspontja = meddig ér ki a folt abban az irányban
+      const reach = (theta: number) => {
+        const d: Vec2 = [Math.sin(theta), Math.cos(theta)];
+        let best = 0;
+        for (let i = 0; i < outline.length; i++) {
+          const a = outline[i];
+          const b = outline[(i + 1) % outline.length];
+          const ab: Vec2 = [b[0] - a[0], b[1] - a[1]];
+          const den = ab[0] * d[1] - ab[1] * d[0];
+          if (Math.abs(den) < 1e-12) continue;
+          const t = -(a[0] * d[1] - a[1] * d[0]) / den;
+          if (t < 0 || t > 1) continue;
+          const dist = (a[0] + t * ab[0]) * d[0] + (a[1] + t * ab[1]) * d[1];
+          best = Math.max(best, dist);
         }
-      }
+        return best;
+      };
+      // kb. 2 cm-enként egy oszlop, hogy a keskeny "ujjak" se vesszenek el
+      const cols = Math.min(64, Math.max(8, Math.ceil(((dmax - dmin) * RIM) / 0.02)));
+      strip(
+        Array.from({ length: cols + 1 }, (_, j) => {
+          const theta = centerAng + dmin + ((dmax - dmin) * j) / cols;
+          const out: Vec2 = [Math.sin(theta), Math.cos(theta)];
+          // a lyuk fölött és a (magasabb) piros zónán nincs fal, oda nem folyik
+          const solid = !arcContains(gap, theta) && surfaceTop(level, theta) === flat;
+          return { edge: [RIM * out[0], RIM * out[1]] as Vec2, out, h: solid ? Math.max(0, reach(theta) - RIM) : 0 };
+        }),
+      );
     }
   }
 

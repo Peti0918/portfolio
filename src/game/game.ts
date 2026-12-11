@@ -18,6 +18,7 @@ export type GameStatus = 'playing' | 'dead';
 export type DeathReason = 'double-bounce' | 'danger';
 
 const LEVELS_AHEAD = 20; // ennyi szintet generálunk előre
+const GOD_MAX_FALL = LEVEL_SPACING * 6; // God módban legfeljebb ~6 szint/másodperc (hogy követni lehessen)
 
 /** A szint tetejének magassága (a szintek lefelé, -y irányba követik egymást). */
 export function platformTop(level: number): number {
@@ -32,6 +33,11 @@ export class Game {
   level = 0; // a szint, amelyik felett a labda éppen van
   score = 0; // szintenként 1 pont
   bounces = 0; // hányat pattant a labda a jelenlegi szinten
+
+  /** Tesztelő mód: a labda halhatatlan, és minden szinten átesik. */
+  godMode = false;
+  /** Volt-e God mód ebben a játékban (ilyenkor a rekord nem számít). */
+  usedGodMode = false;
 
   rotation = 0; // a torony elfordulása (radián)
   private rotVelocity = 0;
@@ -70,6 +76,14 @@ export class Game {
     this.dragDelta += angle;
   }
 
+  /** God mód be/ki. Kikapcsoláskor a labda onnan folytatja, ahol éppen esik. */
+  toggleGodMode() {
+    this.godMode = !this.godMode;
+    if (this.godMode) this.usedGodMode = true;
+    this.bounces = 0; // kilépéskor tiszta lappal indul a következő szint
+    return this.godMode;
+  }
+
   /** A labda helyzete a torony saját koordinátarendszerében (szög). */
   ballLocalAngle(): number {
     // A labda a világban mindig a 0 szögnél van; a torony θ-val elfordult,
@@ -106,7 +120,14 @@ export class Game {
     const bounceVelocity = (4 * BOUNCE_HEIGHT) / T;
 
     this.ballVy -= gravity * dt;
+    if (this.godMode) this.ballVy = Math.max(this.ballVy, -GOD_MAX_FALL);
     this.ballY += this.ballVy * dt;
+
+    if (this.godMode) {
+      // Szabadesés: minden szinten átesik, amit elhagy, az "teljesítve"
+      while (this.ballY <= platformTop(this.level) + BALL_RADIUS) this.passLevel();
+      return;
+    }
 
     const contactY = platformTop(this.level) + BALL_RADIUS;
     if (this.ballY > contactY || this.ballVy > 0) return;
@@ -116,11 +137,7 @@ export class Game {
 
     if (arcContains(current.gap, angle, -BALL_HALF_ANGLE * 0.3)) {
       // Átesik a lyukon → következő szint (és akár tovább is eshet)
-      this.level++;
-      this.score = this.level;
-      this.bounces = 0;
-      this.ensureLevels();
-      this.onLevelPassed?.(this.level);
+      this.passLevel();
       return;
     }
 
@@ -137,6 +154,14 @@ export class Game {
 
     // A 0. szinten végtelen idő van; utána a 2. pattanásnál vége
     if (this.level > 0 && this.bounces >= 2) this.die('double-bounce');
+  }
+
+  private passLevel() {
+    this.level++;
+    this.score = this.level;
+    this.bounces = 0;
+    this.ensureLevels();
+    this.onLevelPassed?.(this.level);
   }
 
   private die(reason: DeathReason) {

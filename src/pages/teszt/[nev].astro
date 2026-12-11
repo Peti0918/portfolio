@@ -1,0 +1,123 @@
+---
+// FEJLESZTŐI PRÓBAOLDAL ( /teszt/erek ) – csak `npm run dev` alatt létezik.
+// Éles buildben a getStaticPaths üres listát ad, így ez az oldal nem készül el és nem kerül ki.
+import BaseLayout from '../../layouts/BaseLayout.astro';
+
+export function getStaticPaths() {
+  return import.meta.env.DEV ? [{ params: { nev: 'erek' } }] : [];
+}
+---
+
+<BaseLayout title="Teszt: L-System erek" description="Fejlesztői próbaoldal">
+  <div class="container wrap">
+    <h1>Születési térképek</h1>
+    <p>
+      Fent: a nyers térkép (világos = korán születik). Lent: ugyanez „kinövés” közben, ahogy a cseppkövön látszana
+      (a csúszka a küszöböt, azaz az <code>alphaTest</code> értékét állítja).
+    </p>
+
+    <div class="controls">
+      <label>Kinövés: <input type="range" min="0" max="1" step="0.001" value="1" data-progress /></label>
+      <output data-out>100%</output>
+      <button class="btn btn-primary" type="button" data-play>Lejátszás</button>
+    </div>
+
+    <div class="grid" data-grid></div>
+  </div>
+</BaseLayout>
+
+<style>
+  .wrap {
+    padding-block: 2rem 4rem;
+  }
+  .controls {
+    display: flex;
+    gap: 1rem;
+    align-items: center;
+    margin: 1rem 0 2rem;
+  }
+  .controls input {
+    width: 16rem;
+    vertical-align: middle;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+    gap: 1.5rem;
+  }
+  .grid :global(figure) {
+    margin: 0;
+  }
+  .grid :global(canvas) {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 6px;
+    margin-bottom: 0.5rem;
+  }
+  .grid :global(figcaption) {
+    text-align: center;
+    font-weight: 600;
+  }
+</style>
+
+<script>
+  import { drawVeinCanvas, PATTERNS, thresholdFor } from '../../game/veins';
+
+  const grid = document.querySelector<HTMLElement>('[data-grid]')!;
+  const slider = document.querySelector<HTMLInputElement>('[data-progress]')!;
+  const out = document.querySelector<HTMLOutputElement>('[data-out]')!;
+  const playBtn = document.querySelector<HTMLButtonElement>('[data-play]')!;
+
+  // Kő háttér + világító ér, a küszöbnél világosabb pontokból (ugyanaz, mint az alphaTest)
+  const STONE = [38, 33, 30];
+  const VEIN = [120, 230, 90];
+
+  const previews = PATTERNS.map((pattern) => {
+    const fig = document.createElement('figure');
+    const raw = drawVeinCanvas(pattern);
+    const preview = document.createElement('canvas');
+    preview.width = raw.width;
+    preview.height = raw.height;
+    const cap = document.createElement('figcaption');
+    cap.textContent = pattern.name;
+    fig.append(raw, preview, cap);
+    grid.append(fig);
+    const source = raw.getContext('2d')!.getImageData(0, 0, raw.width, raw.height);
+    return { preview, source };
+  });
+
+  function render(progress: number) {
+    const t = thresholdFor(progress);
+    out.textContent = `${Math.round(progress * 100)}%`;
+    for (const { preview, source } of previews) {
+      const ctx = preview.getContext('2d')!;
+      const img = ctx.createImageData(source.width, source.height);
+      for (let i = 0; i < source.data.length; i += 4) {
+        const v = source.data[i] / 255;
+        const c = v >= t ? VEIN : STONE;
+        img.data[i] = c[0];
+        img.data[i + 1] = c[1];
+        img.data[i + 2] = c[2];
+        img.data[i + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+  }
+
+  slider.addEventListener('input', () => render(Number(slider.value)));
+
+  // Lejátszás: 4 másodperc alatt 0 → 1
+  playBtn.addEventListener('click', () => {
+    const start = performance.now();
+    const step = (now: number) => {
+      const p = Math.min(1, (now - start) / 4000);
+      slider.value = String(p);
+      render(p);
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+
+  render(1);
+</script>

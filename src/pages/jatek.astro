@@ -11,6 +11,7 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 
     <div class="hud" aria-live="polite">
       <span>Szint: <strong data-score>0</strong></span>
+      <span class="god" data-god hidden>GOD MODE</span>
       <span>Rekord: <strong data-best>0</strong></span>
     </div>
 
@@ -85,6 +86,15 @@ import BaseLayout from '../layouts/BaseLayout.astro';
     font-size: 1.15rem;
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
     pointer-events: none;
+  }
+
+  .god {
+    color: #ff4a40;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+  }
+  .god[hidden] {
+    display: none;
   }
 
   .mute {

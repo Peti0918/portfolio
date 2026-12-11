@@ -19,6 +19,7 @@ export function mountGame(root: HTMLElement) {
   const startEl = root.querySelector<HTMLElement>('[data-start]')!;
   const startBtn = root.querySelector<HTMLButtonElement>('[data-startbtn]')!;
   const muteBtn = root.querySelector<HTMLButtonElement>('[data-mute]')!;
+  const godEl = root.querySelector<HTMLElement>('[data-god]')!;
 
   // ---------- Hang ----------
   const sound = new Sound();
@@ -55,7 +56,6 @@ export function mountGame(root: HTMLElement) {
     g.onLevelPassed = (level) => {
       scoreEl.textContent = String(level);
       hintEl.hidden = true;
-      sound.levelPassed(level);
     };
     g.onBounce = (level) => {
       renderer.splat(g);
@@ -64,7 +64,7 @@ export function mountGame(root: HTMLElement) {
     g.onDeath = (reason) => {
       sound.death();
       if (reason === 'danger') renderer.splat(g, true); // a piros zónán is ott marad a nyoma
-      if (g.score > best) {
+      if (g.score > best && !g.usedGodMode) {
         best = g.score;
         localStorage.setItem(BEST_KEY, String(best));
         bestEl.textContent = String(best);
@@ -83,6 +83,7 @@ export function mountGame(root: HTMLElement) {
     scoreEl.textContent = '0';
     hintEl.hidden = false;
     overEl.hidden = true;
+    godEl.hidden = true;
     canvas.focus();
   }
 
@@ -101,6 +102,8 @@ export function mountGame(root: HTMLElement) {
     if (['ArrowLeft', 'KeyA'].includes(e.code)) keys.left = true;
     else if (['ArrowRight', 'KeyD'].includes(e.code)) keys.right = true;
     else if ((e.code === 'Space' || e.code === 'Enter') && game.status === 'dead') restart();
+    // Tesztelés: Szóköz = God mód be/ki (csak fejlesztés közben, élesben nem)
+    else if (e.code === 'Space' && import.meta.env.DEV && !e.repeat) godEl.hidden = !game.toggleGodMode();
     else if (e.code === 'KeyM') muteBtn.click();
     else return;
     e.preventDefault(); // a nyilak és a szóköz ne görgessék az oldalt

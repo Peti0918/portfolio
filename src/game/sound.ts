@@ -66,25 +66,6 @@ export class Sound {
     noise.stop(t + 0.1);
   }
 
-  /** Szint teljesítve: rövid, felfelé lépő csilingelés (pentaton skála, mélységgel feljebb lép). */
-  levelPassed(level: number) {
-    const ctx = this.ctx;
-    if (!ctx || !this.master || this.muted) return;
-    const t = ctx.currentTime;
-    const PENTATONIC = [0, 2, 4, 7, 9]; // félhangok: mindig "szépen" szól egymás után
-    const step = level % 10;
-    const semi = PENTATONIC[step % 5] + 12 * Math.floor(step / 5);
-    const freq = 660 * 2 ** (semi / 12);
-
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.value = freq;
-    const g = envelope(ctx, t, 0.005, 0.25, 0.25);
-    osc.connect(g).connect(this.master);
-    osc.start(t);
-    osc.stop(t + 0.3);
-  }
-
   /** Halál: mély, lefelé csúszó, tompított fűrészhang. */
   death() {
     const ctx = this.ctx;
