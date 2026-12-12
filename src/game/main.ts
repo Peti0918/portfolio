@@ -3,7 +3,7 @@
 import { DRAG_SENSITIVITY } from './config';
 import { Game, LevelSource } from './game';
 import { GameRenderer } from './renderer';
-import { Recorder, encodeRecording, verifySegment } from './replay';
+import { LAST_RECORDING_KEY, Recorder, encodeRecording, toBase64, verifySegment } from './replay';
 import { Sound } from './sound';
 
 const BEST_KEY = 'fth-best'; // a helyi rekord kulcsa a localStorage-ban
@@ -68,7 +68,7 @@ export function mountGame(root: HTMLElement) {
     };
     g.onDeath = (reason) => {
       sound.death();
-      if (import.meta.env.DEV && !g.usedGodMode) checkRecording(recorder);
+      if (import.meta.env.DEV) checkRecording(recorder, g.usedGodMode);
       // a piros zónán is ott marad a nyoma (de ha alulról érte, a szint aljára nem fröccsenhet)
       if (reason === 'danger' && !g.diedFromBelow) renderer.splat(g, true);
       if (g.score > best && !g.usedGodMode) {
@@ -86,16 +86,18 @@ export function mountGame(root: HTMLElement) {
 
   // Fejlesztés közben: a halál után ugyanebben a böngészőben újraszámoljuk a felvétel minden szeletét.
   // (A hívás a halál pillanatában jön, ezért a végállapot mentése után, egy kicsit később futtatjuk.)
-  function checkRecording(recorder: Recorder) {
+  // A felvételt el is tesszük (localStorage), hogy a csalólaborban (/teszt/fizika/csalas) ellenőrizhető legyen.
+  function checkRecording(recorder: Recorder, usedGodMode: boolean) {
     setTimeout(() => {
       const rec = recorder.recording;
+      const bytes = encodeRecording(rec);
+      localStorage.setItem(LAST_RECORDING_KEY, toBase64(bytes));
       const t0 = performance.now();
       const source = new LevelSource(rec.seed); // a szinteket egyszer generáljuk, minden szelethez közös
       const bad = rec.segments.filter((_, k) => !verifySegment(rec, k, source)).length;
       const ms = performance.now() - t0;
-      const size = encodeRecording(rec).length;
       console.info(
-        `[felvétel] ${rec.segments.length} szelet, ${size} bájt, ` +
+        `[felvétel] ${rec.segments.length} szelet, ${bytes.length} bájt${usedGodMode ? ' (God móddal!)' : ''}, ` +
           `${bad === 0 ? 'minden szelet bitre egyezik' : `${bad} szelet ELTÉR`}, ` +
           `ellenőrzés: ${ms.toFixed(1)} ms (${(ms / Math.max(1, rec.segments.length)).toFixed(2)} ms/szelet)`,
       );

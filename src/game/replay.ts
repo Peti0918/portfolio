@@ -257,3 +257,17 @@ export function decodeRecording(bytes: Uint8Array, maxSegments = 100_000): Recor
   if (!r.done) throw new RangeError('Fölösleges bájtok a felvétel végén');
   return { seed, segments, end };
 }
+
+// ---------- Szövegként (base64) ----------
+// Fejlesztés közben a játék az utolsó felvételt ide teszi (localStorage), a csalólabor innen olvassa.
+export const LAST_RECORDING_KEY = 'fth-last-recording';
+
+export function toBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+
+export function fromBase64(text: string): Uint8Array {
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+}

@@ -1,23 +1,85 @@
 ---
-// FEJLESZTŐI PRÓBAOLDAL ( /teszt/fizika/determinizmus ) – csak `npm run dev` alatt létezik.
-// Éles buildben a getStaticPaths üres listát ad, így ez az oldal nem készül el és nem kerül ki.
+// FEJLESZTŐI PRÓBAOLDALAK – csak `npm run dev` alatt léteznek.
+//   /teszt/fizika/determinizmus – ugyanazt számolja-e minden böngésző
+//   /teszt/fizika/csalas        – csalólabor: mit fog meg a szerveroldali ellenőrzés
+// Éles buildben a getStaticPaths üres listát ad, így ezek az oldalak nem készülnek el és nem kerülnek ki.
 import BaseLayout from '../../../layouts/BaseLayout.astro';
+import { CHEATS } from '../../../game/cheatlab';
 
 export function getStaticPaths() {
-  return import.meta.env.DEV ? [{ params: { nev: 'determinizmus' } }] : [];
+  return import.meta.env.DEV ? [{ params: { nev: 'determinizmus' } }, { params: { nev: 'csalas' } }] : [];
 }
+
+const { nev } = Astro.params;
 ---
 
-<BaseLayout title="Teszt: determinizmus" description="Fejlesztői próbaoldal">
+<BaseLayout title={nev === 'csalas' ? 'Teszt: csalólabor' : 'Teszt: determinizmus'} description="Fejlesztői próbaoldal">
   <div class="container wrap">
-    <h1>Determinizmus-teszt</h1>
-    <p>
-      40 teszt-játék fut le (egyenként legfeljebb 2 perc játékidő), változó képkockákkal, nyilakkal és húzással.
-      Utána minden 2 másodperces szeletet újraszámolunk. Ha az <strong>ujjlenyomat</strong> minden böngészőben
-      és Node-ban ugyanaz, a fizika bitre egyformán számol.
-    </p>
-    <button class="btn btn-primary" type="button" data-run>Teszt indítása</button>
-    <pre data-out>Még nem futott.</pre>
+    {
+      nev === 'determinizmus' ? (
+        <section data-page="determinizmus">
+          <h1>Determinizmus-teszt</h1>
+          <p>
+            40 teszt-játék fut le (egyenként legfeljebb 2 perc játékidő), változó képkockákkal, nyilakkal és húzással.
+            Utána minden 2 másodperces szeletet újraszámolunk. Ha az <strong>ujjlenyomat</strong> minden böngészőben és
+            Node-ban ugyanaz, a fizika bitre egyformán számol.
+          </p>
+          <button class="btn btn-primary" type="button" data-run>
+            Teszt indítása
+          </button>
+          <pre data-out>Még nem futott.</pre>
+        </section>
+      ) : (
+        <section data-page="csalas">
+          <h1>Csalólabor</h1>
+          <p>
+            Itt kipróbálhatod, mit fog meg a szerveroldali ellenőrzés (<code>src/game/verify.ts</code>). Ugyanezt a kódot
+            futtatja majd a Worker a <code>run/submit</code>-nál; itt a böngésződ játssza a szerver szerepét.
+          </p>
+
+          <fieldset>
+            <legend>1. Honnan jön a felvétel?</legend>
+            <label>
+              <input type="radio" name="src" value="bot" checked /> A teszt-bot játéka, seed:{' '}
+              <input type="number" value="3" min="1" data-seed />
+            </label>
+            <label>
+              <input type="radio" name="src" value="own" /> Az utolsó saját játékom a <a href="/jatek">játékból</a>{' '}
+              <small data-own-info />
+            </label>
+            <label>
+              <input type="radio" name="src" value="file" /> Feltöltött fájl: <input type="file" accept=".bin" data-file />
+            </label>
+          </fieldset>
+
+          <fieldset data-cheat-box>
+            <legend>2. Milyen csalást próbáljon? (csak a bot játékához)</legend>
+            <select data-cheat>
+              {CHEATS.map((c) => (
+                <option value={c.id}>{c.name}</option>
+              ))}
+            </select>
+            <p class="desc" data-desc />
+          </fieldset>
+
+          <div class="buttons">
+            <button class="btn btn-primary" type="button" data-verify>
+              Ellenőrzés (szúrópróba)
+            </button>
+            <button class="btn" type="button" data-verify-many>
+              Ellenőrzés 200× (lebukási arány)
+            </button>
+            <button class="btn" type="button" data-verify-full>
+              Teljes ellenőrzés (top 10)
+            </button>
+            <button class="btn" type="button" data-download>
+              Felvétel letöltése (.bin)
+            </button>
+          </div>
+          <pre data-out>Válassz forrást és csalást, aztán nyomd meg az Ellenőrzést.</pre>
+        </section>
+      )
+    }
   </div>
 </BaseLayout>
 
@@ -29,32 +91,184 @@ export function getStaticPaths() {
     margin-top: 1.5rem;
     padding: 1rem;
     border-radius: 6px;
-    background: var(--surface, rgba(127, 127, 127, 0.1));
+    background: rgba(127, 127, 127, 0.1);
     white-space: pre-wrap;
-    word-break: break-all;
+    word-break: break-word;
+  }
+  fieldset {
+    margin: 1rem 0;
+    padding: 0.75rem 1rem;
+    border: 1px solid rgba(127, 127, 127, 0.35);
+    border-radius: 6px;
+  }
+  fieldset label {
+    display: block;
+    margin: 0.35rem 0;
+  }
+  fieldset[disabled] {
+    opacity: 0.45;
+  }
+  input[type='number'] {
+    width: 6rem;
+  }
+  select {
+    font: inherit;
+    padding: 0.3rem;
+    max-width: 100%;
+  }
+  .desc {
+    margin: 0.6rem 0 0;
+    opacity: 0.85;
+  }
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
   }
 </style>
 
 <script>
   import { runSelfTest } from '../../../game/selftest';
+  import { CHEATS } from '../../../game/cheatlab';
+  import { verifyBytes } from '../../../game/verify';
+  import { LAST_RECORDING_KEY, decodeRecording, fromBase64 } from '../../../game/replay';
 
-  const btn = document.querySelector<HTMLButtonElement>('[data-run]')!;
-  const out = document.querySelector<HTMLElement>('[data-out]')!;
+  const $ = <T extends Element>(sel: string) => document.querySelector<T>(sel);
+  const tick = () => new Promise((r) => setTimeout(r, 30)); // hogy a "Fut…" felirat kirajzolódjon
 
-  btn.addEventListener('click', async () => {
-    btn.disabled = true;
-    out.textContent = 'Fut… (néhány másodperc)';
-    await new Promise((r) => setTimeout(r, 50)); // hogy a felirat megjelenjen, mielőtt a számolás elkezdődik
-    const r = await runSelfTest();
-    out.textContent = [
-      `Ujjlenyomat:  ${r.hash}`,
-      `Böngésző:     ${navigator.userAgent}`,
-      ``,
-      `Futások: ${r.runs}, szeletek: ${r.segments}, legmélyebb szint: ${r.maxLevel}`,
-      `Eltérő szelet újraszámoláskor: ${r.mismatches} ${r.mismatches === 0 ? '(rendben)' : '(HIBA!)'}`,
-      `Felvételek mérete összesen: ${(r.bytes / 1024).toFixed(1)} KB`,
-      `Játékok futtatása: ${r.recordMs.toFixed(0)} ms, egy szelet ellenőrzése: ${r.verifyUsPerSegment.toFixed(0)} µs`,
-    ].join('\n');
-    btn.disabled = false;
-  });
+  // ---------- Determinizmus ----------
+  if ($('[data-page="determinizmus"]')) {
+    const btn = $<HTMLButtonElement>('[data-run]')!;
+    const out = $<HTMLElement>('[data-out]')!;
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      out.textContent = 'Fut… (néhány másodperc)';
+      await tick();
+      const r = await runSelfTest();
+      out.textContent = [
+        `Ujjlenyomat:  ${r.hash}`,
+        `Böngésző:     ${navigator.userAgent}`,
+        ``,
+        `Futások: ${r.runs}, szeletek: ${r.segments}, legmélyebb szint: ${r.maxLevel}`,
+        `Eltérő szelet újraszámoláskor: ${r.mismatches} ${r.mismatches === 0 ? '(rendben)' : '(HIBA!)'}`,
+        `Felvételek mérete összesen: ${(r.bytes / 1024).toFixed(1)} KB`,
+        `Játékok futtatása: ${r.recordMs.toFixed(0)} ms, egy szelet ellenőrzése: ${r.verifyUsPerSegment.toFixed(0)} µs`,
+      ].join('\n');
+      btn.disabled = false;
+    });
+  }
+
+  // ---------- Csalólabor ----------
+  if ($('[data-page="csalas"]')) {
+    const out = $<HTMLElement>('[data-out]')!;
+    const seedIn = $<HTMLInputElement>('[data-seed]')!;
+    const fileIn = $<HTMLInputElement>('[data-file]')!;
+    const cheatSel = $<HTMLSelectElement>('[data-cheat]')!;
+    const cheatBox = $<HTMLFieldSetElement>('[data-cheat-box]')!;
+    const desc = $<HTMLElement>('[data-desc]')!;
+    const ownInfo = $<HTMLElement>('[data-own-info]')!;
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('.buttons button')];
+
+    const source = () => document.querySelector<HTMLInputElement>('input[name="src"]:checked')!.value;
+    const showDesc = () => (desc.textContent = CHEATS.find((c) => c.id === cheatSel.value)!.description);
+    const syncForm = () => (cheatBox.disabled = source() !== 'bot');
+    cheatSel.addEventListener('change', showDesc);
+    document.querySelectorAll('input[name="src"]').forEach((r) => r.addEventListener('change', syncForm));
+    showDesc();
+    syncForm();
+
+    const own = localStorage.getItem(LAST_RECORDING_KEY);
+    if (own) {
+      const rec = decodeRecording(fromBase64(own));
+      ownInfo.textContent = `(${rec.segments.length} szelet, ${rec.end?.[7] ?? '?'} pont)`;
+    } else ownInfo.textContent = '(még nincs: játssz egyet `npm run dev` alatt, és halj meg)';
+
+    // A felvétel előállítása (a botét egyszer számoljuk ki, utána a gyorsítótárból jön)
+    const cache = new Map<string, Uint8Array>();
+    async function getBytes(): Promise<{ bytes: Uint8Array; label: string }> {
+      const src = source();
+      if (src === 'own') {
+        const text = localStorage.getItem(LAST_RECORDING_KEY);
+        if (!text) throw new Error('Még nincs saját felvétel. Játssz egyet a /jatek oldalon (fejlesztői módban), és halj meg.');
+        return { bytes: fromBase64(text), label: 'az utolsó saját játékod' };
+      }
+      if (src === 'file') {
+        const f = fileIn.files?.[0];
+        if (!f) throw new Error('Válassz egy .bin fájlt.');
+        return { bytes: new Uint8Array(await f.arrayBuffer()), label: `fájl: ${f.name}` };
+      }
+      const cheat = CHEATS.find((c) => c.id === cheatSel.value)!;
+      const seed = Math.max(1, Math.floor(Number(seedIn.value) || 1));
+      const key = `${cheat.id}:${seed}`;
+      if (!cache.has(key)) cache.set(key, cheat.make(seed));
+      return { bytes: cache.get(key)!, label: `bot (seed ${seed}) + „${cheat.name}”` };
+    }
+
+    async function run(action: (bytes: Uint8Array, label: string) => string) {
+      buttons.forEach((b) => (b.disabled = true));
+      out.textContent = 'Fut…';
+      await tick();
+      try {
+        const { bytes, label } = await getBytes();
+        out.textContent = action(bytes, label);
+      } catch (e) {
+        out.textContent = `Hiba: ${(e as Error).message}`;
+      }
+      buttons.forEach((b) => (b.disabled = false));
+    }
+
+    $('[data-verify]')!.addEventListener('click', () =>
+      run((bytes, label) => [`Felvétel: ${label}`, '', ...verifyBytes(bytes).log].join('\n')),
+    );
+
+    $('[data-verify-full]')!.addEventListener('click', () =>
+      run((bytes, label) => [`Felvétel: ${label}`, '', ...verifyBytes(bytes, undefined, true).log].join('\n')),
+    );
+
+    $('[data-verify-many]')!.addEventListener('click', () =>
+      run((bytes, label) => {
+        const N = 200;
+        let caught = 0;
+        const reasons = new Map<string, number>();
+        const t0 = performance.now();
+        for (let i = 0; i < N; i++) {
+          const v = verifyBytes(bytes);
+          if (!v.ok) {
+            caught++;
+            const r = v.reason!.replace(/\d+\. szelet/, 'egy szelet');
+            reasons.set(r, (reasons.get(r) ?? 0) + 1);
+          }
+        }
+        const ms = (performance.now() - t0) / N;
+        const p = caught / N;
+        return [
+          `Felvétel: ${label}`,
+          '',
+          `${N} ellenőrzés, mindegyik más véletlen szúrópróbával:`,
+          `  lebukott:    ${caught}× (${(p * 100).toFixed(1)}%)`,
+          `  átment:      ${N - caught}×`,
+          `  átlagos idő: ${ms.toFixed(2)} ms / ellenőrzés`,
+          '',
+          ...[...reasons].map(([r, c]) => `  ${c}× — ${r}`),
+          '',
+          p > 0 && p < 1
+            ? `Ha a csaló ${Math.ceil(Math.log(0.05) / Math.log(1 - p))}-szor próbálkozik ezzel, legalább 95% eséllyel egyszer lebukik (és a fiókja megjelölést kap).`
+            : p === 0
+              ? 'Egyszer sem bukott le: ez becsületes felvétel (vagy olyan csalás, amit a szúrópróba nem lát – próbáld a teljes ellenőrzést).'
+              : 'Minden alkalommal lebukott.',
+        ].join('\n');
+      }),
+    );
+
+    $('[data-download]')!.addEventListener('click', () =>
+      run((bytes, label) => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }));
+        a.download = 'felvetel.bin';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        return `Letöltve: felvetel.bin (${bytes.length} bájt) – ${label}\n\nHex-szerkesztővel átírhatod, majd a „Feltöltött fájl” forrással visszatöltheted.`;
+      }),
+    );
+  }
 </script>

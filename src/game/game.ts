@@ -25,7 +25,7 @@ export type GameStatus = 'playing' | 'dead';
 export type DeathReason = 'danger';
 
 // ---------- Labda fizika ----------
-const GRAVITY = 22; // gravitációs gyorsulás (egység/s²), minden szinten ugyanaz
+export const GRAVITY = 22; // gravitációs gyorsulás (egység/s²), minden szinten ugyanaz
 const RESTITUTION = 0.6; // visszapattanási tényező: pattanáskor a sebesség ennyied része marad meg
 // A lyuk függőleges fala nem rugóz, csak tolja a labdát: különben a mozgó fal "ellőné" a labdát,
 // gyorsabbra, mint amilyen gyorsan maga a fal mozog (ettől rángatózott a torony)

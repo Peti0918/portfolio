@@ -11,7 +11,7 @@ import { createRng } from './rng';
  * Egy "okos" teszt-játékos: a lyukat a labda alá forgatja, néha húzással, néha téved.
  * Változó képkockákkal fut (60, 144, 30 Hz, akadozás), mint egy valódi böngészőben.
  */
-export function botRun(seed: number, seconds: number): Recording {
+export function botRun(seed: number, seconds: number, beforeFrame?: (g: Game, t: number) => void): Recording {
   const g = new Game(seed);
   const recorder = new Recorder(g.seed);
   g.recorder = recorder;
@@ -30,6 +30,7 @@ export function botRun(seed: number, seconds: number): Recording {
       g.setInput(0);
       g.rotateBy(dir * 0.02 + (r() - 0.5) * 0.01);
     } else g.setInput(dir);
+    beforeFrame?.(g, t); // (a csalólabor ezen keresztül "nyúl bele" a játékba, mint egy csaló a DevToolsban)
     const dt = frames[i++ % frames.length];
     t += dt;
     g.update(dt);
