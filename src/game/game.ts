@@ -33,9 +33,9 @@ const WALL_RESTITUTION = 0.1;
 const REST_SPEED = 1; // ha a visszapattanás ennél lassabb, a labda megáll (különben végtelen sok apró pattanás lenne)
 const IMPACT_REF = 12; // ekkora becsapódási sebesség számít "teljes erejűnek" (kb. egy szintnyi esés)
 const GROUND_FRICTION = 4; // a szinten guruló/csúszó labdát ennyivel fékezi (egység/s²)
-// Ha a torony a képen pörög (pl. a labdát meglökte a fal), és a játékos a pörgéssel ELLENTÉTES nyilat nyom,
-// a pörgés azonnal megáll. Ennél lassabb (rad/mp) látszó pörgésnél nem avatkozunk be.
-const SPIN_STOP_MIN = 0;
+// Ha a játékos a lyuk falát a labda felé forgatja, a labda nem tolódik oldalra, hanem átcsúszik az élen:
+// lépésenként legfeljebb ennyit (egység), hogy ne ugorjon
+const MAX_SLIDE = 0.05;
 // Fix időlépés: a fizika MINDIG pontosan ekkora lépésekben halad, a képkockák idejétől függetlenül.
 // Így ugyanabból a seedből és bemenetből mindig ugyanaz jön ki (később a szerver ezzel ellenőrzi a futást),
 // és elég apró ahhoz, hogy a labda ne "ugorjon át" semmin.
@@ -279,20 +279,19 @@ export class Game {
     while (this.level > 0 && this.ballY >= platformTop(this.level - 1) - PLATFORM_HEIGHT) this.climbLevel();
     if (this.godMode) return; // God módban semmivel nem ütközik
 
-    // Ellenkormányzás: a kamera a labdát követi, ezért a képen a torony így pörög:
-    //   saját forgása − a labda mozgása (szögsebességben)
-    // Ha a játékos ezzel ellentétes nyilat nyom, a pörgés azonnal megáll: a labda oldalirányú lendülete
-    // elfogy, és ha a torony is a nyíllal szemben forgott, az is megáll. Utána a nyíl irányába indul el.
-    const spin = this.rotStepVel - this.ballVx / BALL_DISTANCE;
-    if (this.steer !== 0 && this.steer * spin < -SPIN_STOP_MIN) {
+    // A kormányzás mindig felülírja a pattanásokat. A kamera a labdát követi, ezért a képen a torony így forog:
+    //   a torony forgása − a labda oldalirányú mozgása
+    // Amíg a játékos kormányoz, a labdának nincs saját oldalirányú sebessége, így a képen látott forgás
+    // pontosan a bemenete. (Ha a torony még a nyíllal szemben forgott, az is azonnal megáll.)
+    if (this.steer !== 0) {
       this.ballVx = 0;
       if (this.rotVelocity * this.steer < 0) this.rotVelocity = 0;
-      this.rotStepVel = 0; // ebben a lépésben a falak se lökjék a régi sebességgel
     }
 
     this.resting = false;
     this.collidePlatform(this.level); // az alatta lévő szint (teteje, sarkai, falai)
     if (this.level > 0 && this.status === 'playing') this.collidePlatform(this.level - 1); // a fölötte lévő (alja)
+    if (this.steer !== 0) this.ballVx = 0; // az ütközés se adjon neki oldalirányú sebességet
 
     // Ha a szinten fekszik/gurul, a súrlódás lassan megállítja (a világhoz képest:
     // a torony forog alatta, de nem viszi magával – így lehet alá forgatni a lyukat)
@@ -357,13 +356,38 @@ export class Game {
       const dist = Math.sqrt(d * d + dy * dy);
       if (dist < R && dist > 1e-6) {
         if (this.inDanger(index, solidSide)) return this.die('danger', !upper); // fent és lent is öl
+        if (this.pushedByTower(dir)) return this.slideOverEdge(upper, topCornerY, bottomCornerY, R, d, paint);
         this.resolve((dir * d) / dist, dy / dist, R - dist, paint && upper);
       }
     } else if (d < R) {
       // Fal: vízszintesen, a lyuk belseje felé lök
       if (this.inDanger(index, solidSide)) return this.die('danger');
+      if (this.pushedByTower(dir)) return this.slideOverEdge(this.ballY >= middle, topCornerY, bottomCornerY, R, d, paint);
       this.resolve(dir, 0, R - d, paint);
     }
+  }
+
+  /**
+   * A lyuk széle a torony forgása miatt tolná oldalra a labdát (a játékos a falat a labda felé forgatja)?
+   * nx: a lökés iránya. A fal akkor tol, ha a játékos kormányoz, és a torony a lökés irányába forog.
+   */
+  private pushedByTower(nx: number): boolean {
+    return this.steer !== 0 && this.rotStepVel * nx > 0;
+  }
+
+  /**
+   * Oldalra tolás helyett a labda a lekerekített élen felcsúszik (a tetejére), vagy ha már a lyuk
+   * alsó felében volt, lecsúszik (átesik a szinten). Így a torony elfordul a labda alatt, és a képen
+   * látott forgás a játékosé marad: a fal nem "viszi magával" a labdát.
+   * A függőleges ütközést úgy oldjuk fel, mintha a szint tetejére (vagy aljára) érkezett volna: így
+   * a labda ugyanúgy pattan, mint egy sima felületen.
+   */
+  private slideOverEdge(up: boolean, topCornerY: number, bottomCornerY: number, R: number, d: number, paint: boolean) {
+    const lift = Math.sqrt(R * R - d * d); // ilyen magasan van a lekerekítés a labda vonalában
+    // Lépésenként legfeljebb MAX_SLIDE-ot csúszik: ha a labda a fal közepénél volt, ne ugorjon egyszerre
+    // a szint tetejére, hanem néhány lépés alatt, folyamatosan érjen át (közben kicsit belelóghat a falba)
+    if (up) this.resolve(0, 1, Math.min(MAX_SLIDE, topCornerY + lift - this.ballY), paint);
+    else this.resolve(0, -1, Math.min(MAX_SLIDE, this.ballY - (bottomCornerY - lift)), false);
   }
 
   /**

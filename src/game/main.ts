@@ -2,6 +2,7 @@
 
 import { DRAG_SENSITIVITY } from './config';
 import { Game, LevelSource } from './game';
+import { runFlags, runStats } from './heuristics';
 import { GameRenderer } from './renderer';
 import { LAST_RECORDING_KEY, Recorder, encodeRecording, toBase64, verifySegment } from './replay';
 import { Sound } from './sound';
@@ -54,6 +55,7 @@ export function mountGame(root: HTMLElement) {
 
   function newGame() {
     const g = new Game();
+    const startedAt = performance.now(); // a fali időhöz (heurisztika: gyorsabb-e a játék a valós időnél)
     // Minden futást felveszünk (a bemeneteket és 2 másodpercenként az állapotot): később ezt küldjük
     // be a ranglistára, és a szerver ebből ellenőrzi a pontszámot
     const recorder = new Recorder(g.seed);
@@ -68,7 +70,7 @@ export function mountGame(root: HTMLElement) {
     };
     g.onDeath = (reason) => {
       sound.death();
-      if (import.meta.env.DEV) checkRecording(recorder, g.usedGodMode);
+      if (import.meta.env.DEV) checkRecording(recorder, g.usedGodMode, performance.now() - startedAt);
       // a piros zónán is ott marad a nyoma (de ha alulról érte, a szint aljára nem fröccsenhet)
       if (reason === 'danger' && !g.diedFromBelow) renderer.splat(g, true);
       if (g.score > best && !g.usedGodMode) {
@@ -87,7 +89,7 @@ export function mountGame(root: HTMLElement) {
   // Fejlesztés közben: a halál után ugyanebben a böngészőben újraszámoljuk a felvétel minden szeletét.
   // (A hívás a halál pillanatában jön, ezért a végállapot mentése után, egy kicsit később futtatjuk.)
   // A felvételt el is tesszük (localStorage), hogy a csalólaborban (/teszt/fizika/csalas) ellenőrizhető legyen.
-  function checkRecording(recorder: Recorder, usedGodMode: boolean) {
+  function checkRecording(recorder: Recorder, usedGodMode: boolean, wallMs: number) {
     setTimeout(() => {
       const rec = recorder.recording;
       const bytes = encodeRecording(rec);
@@ -101,6 +103,10 @@ export function mountGame(root: HTMLElement) {
           `${bad === 0 ? 'minden szelet bitre egyezik' : `${bad} szelet ELTÉR`}, ` +
           `ellenőrzés: ${ms.toFixed(1)} ms (${(ms / Math.max(1, rec.segments.length)).toFixed(2)} ms/szelet)`,
       );
+      // Heurisztikák (bot-gyanú): a saját játékaid számai kellenek a küszöbök hangolásához
+      const stats = runStats(rec, wallMs);
+      const flags = runFlags(stats);
+      console.info(`[heurisztika] ${flags.length ? 'GYANÚJELEK: ' + flags.join(', ') : 'nincs gyanújel'}`, stats);
     }, 0);
   }
 
