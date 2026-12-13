@@ -41,8 +41,23 @@ export function mountGame(root: HTMLElement) {
 
   // Indításig csak kirajzoljuk a jelenetet, a játék nem fut
   let started = false;
+  let waitingForTicket = false;
+  let gaveUpOnTicket = false;
   function start() {
     if (started) return;
+    // Az első játék is legyen beküldhető: ha a seed-token még úton van, megvárjuk (legfeljebb 3 s-ig),
+    // különben helyi seeddel indulna, és azt a szerver nem fogadná el
+    if (tickets?.loading && ticket === null && !gaveUpOnTicket) {
+      if (!waitingForTicket) {
+        waitingForTicket = true;
+        startBtn.textContent = 'Betöltés…';
+        setTimeout(() => {
+          gaveUpOnTicket = true; // túl lassú a szerver: indulunk helyi seeddel
+          start();
+        }, 3000);
+      }
+      return;
+    }
     started = true;
     startEl.hidden = true;
     hintEl.hidden = false;
@@ -63,7 +78,9 @@ export function mountGame(root: HTMLElement) {
       if (!started && ticket === null) {
         game = newGame();
         renderer.reset(game);
+        if (waitingForTicket) start(); // a játékos már megnyomta a Kezdést
       }
+      if (restartTimer !== null) restart(true); // az Újra gomb erre a tokenre várt
     };
   }
   let best = Number(localStorage.getItem(BEST_KEY) ?? 0);
@@ -131,7 +148,21 @@ export function mountGame(root: HTMLElement) {
     }, 0);
   }
 
-  function restart() {
+  // Az Újra is megvárja a tokent, ha még úton van (legfeljebb 3 s-ig), hogy a futás beküldhető legyen
+  let restartTimer: ReturnType<typeof setTimeout> | null = null;
+  function restart(force = false) {
+    if (tickets?.loading && !force) {
+      if (restartTimer === null) {
+        restartBtn.textContent = 'Betöltés…';
+        restartTimer = setTimeout(() => restart(true), 3000);
+      }
+      return;
+    }
+    if (restartTimer !== null) {
+      clearTimeout(restartTimer);
+      restartTimer = null;
+      restartBtn.textContent = 'Újra (Enter)';
+    }
     game = newGame();
     renderer.reset(game);
     scoreEl.textContent = '0';
@@ -196,9 +227,12 @@ export function mountGame(root: HTMLElement) {
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', endDrag);
 
-  restartBtn.addEventListener('click', restart);
+  restartBtn.addEventListener('click', () => restart());
   startBtn.addEventListener('click', start);
-  startEl.addEventListener('pointerdown', start); // a kezdőképernyő bárhol kattintható
+  // a kezdőképernyő bárhol kattintható (kivéve a linkeket, pl. Ranglista)
+  startEl.addEventListener('pointerdown', (e) => {
+    if (!(e.target instanceof Element && e.target.closest('a'))) start();
+  });
 
   // ---------- Játékciklus ----------
   let last = performance.now();

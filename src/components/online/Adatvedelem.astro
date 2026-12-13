@@ -171,8 +171,9 @@ const contact = LINKS.email.replace(/^mailto:/, '');
   </p>
   <p>
     A böngésző helyi tárhelyén (localStorage) a megjelenítési téma, a némítás beállítása, a saját rekord és az utolsó
-    játék felvétele tárolódik. Ha az érintett bejelentkezés nélkül fejez be egy játékot, a beküldésre váró futás a
-    böngészőlap munkamenet-tárhelyére (sessionStorage) kerül, amely a lap bezárásakor törlődik. Ezek az adatok kizárólag az érintett eszközén maradnak, az Adatkezelőhöz nem kerülnek
+    játék felvétele tárolódik. Ha az érintett bejelentkezés nélkül fejez be egy játékot, a legjobb ilyen futás
+    felvétele legfeljebb 23 órán át szintén itt tárolódik, hogy egy későbbi belépés vagy regisztráció után a
+    ranglistára kerülhessen; beküldése után, illetve a határidő lejártával törlődik. Ezek az adatok kizárólag az érintett eszközén maradnak, az Adatkezelőhöz nem kerülnek
     továbbításra.
   </p>
 

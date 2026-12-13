@@ -12,12 +12,13 @@
 import { api, errorText, getMe, type Me } from '../lib/api';
 import type { AuthDetail } from '../lib/auth-ui';
 import {
-  clearPending,
   isFinalError,
   isRecord,
   notRecordText,
+  peekPending,
   resultText,
   savePending,
+  submitPending,
   submitRecording,
 } from '../lib/run-submit';
 import { encodeRecording, type Recorder } from './replay';
@@ -33,16 +34,24 @@ export class RunTickets {
   private pending = false;
   onReady?: () => void;
 
+  /** Úton van-e még a token (a játék indítása erre vár egy kicsit). */
+  get loading() {
+    return this.pending;
+  }
+
   prefetch() {
     if (this.ready || this.pending) return;
     this.pending = true;
     api<Ticket>('POST', '/api/run/start')
       .then((t) => {
+        // A pending-et az onReady ELŐTT kell visszaállítani: ha az onReady rögtön elveszi a tokent (take),
+        // a take() csak így tudja kérni a következőt. (Korábban a finally-ben volt, ezért ilyenkor a
+        // következő játék token nélkül, helyi seeddel indult, és nem lehetett beküldeni.)
+        this.pending = false;
         this.ready = t;
         this.onReady?.();
       })
-      .catch(() => {}) // nincs szerver: helyi seeddel játszunk, beküldés nélkül
-      .finally(() => (this.pending = false));
+      .catch(() => (this.pending = false)); // nincs szerver: helyi seeddel játszunk, beküldés nélkül
   }
 
   /** A kész token (vagy null, ha még nem érkezett meg). Utána rögtön kéri a következőt. */
@@ -69,9 +78,9 @@ export function setupShare(root: HTMLElement) {
   const dialog = root.querySelector<HTMLDialogElement>('dialog[data-auth-dialog]')!;
   root.querySelector<HTMLElement>('[data-online-links]')!.hidden = false;
 
-  // A bejelentkezett játékos és a szerveren tárolt rekordja (null: nincs bejelentkezve)
+  // A bejelentkezett játékos és a szerveren tárolt rekordja (null: nincs bejelentkezve).
+  // Minden halálkor újra lekérjük: közben másik lapon is beléphetett vagy kiléphetett.
   let me: Me | null = null;
-  const loaded = getMe().then((m) => (me = m));
 
   let run: FinishedRun | null = null;
 
@@ -89,7 +98,6 @@ export function setupShare(root: HTMLElement) {
     const current = run;
     if (!isRecord(current.score, me.best)) {
       run = null;
-      clearPending();
       show('', notRecordText(me.best));
       return;
     }
@@ -97,39 +105,46 @@ export function setupShare(root: HTMLElement) {
     try {
       const data = await submitRecording(current.ticket.token, encodeRecording(current.recorder.recording));
       run = null; // beküldve: még egyszer nem lehet
-      clearPending();
       if (data.best) me.best = data.best;
       show('', resultText(data));
     } catch (e) {
       const final = isFinalError(e);
-      if (final) {
-        run = null;
-        clearPending();
-      }
+      if (final) run = null;
       show('', errorText(e));
       retryBtn.hidden = final; // hálózati vagy szerverhiba: újra lehet próbálni
     }
   }
 
+  /** Belépés után: a kijelentkezve játszott legjobb futás (benne a mostani is) felkerül, ha rekord. */
+  async function sendPending() {
+    if (!me) return;
+    show('', 'A szerver ellenőrzi a futást…');
+    const r = await submitPending(me.best);
+    run = null;
+    me = await getMe(); // a rekord változhatott
+    show('', r?.text ?? '');
+  }
+
   retryBtn.addEventListener('click', () => void submitIfRecord());
   loginBtn.addEventListener('click', () => dialog.showModal());
   dialog.querySelector('[data-close]')!.addEventListener('click', () => dialog.close());
-  // Sikeres belépés vagy regisztráció után: bezárjuk az ablakot, lekérjük a rekordját, és ha kell, beküldjük
+  // Sikeres belépés vagy regisztráció után: bezárjuk az ablakot, és beküldjük a várakozó futást
   dialog.addEventListener('fth:auth', async () => {
     setTimeout(() => dialog.close(), 600);
     me = await getMe();
-    void submitIfRecord();
+    if (peekPending()) void sendPending();
+    else void submitIfRecord(); // nem tudtuk megőrizni (pl. le van tiltva a tárhely): a mostanit küldjük
   });
 
   return {
     /** Halál után (csak szerveres seeddel indult, God mód nélküli futásnál). */
     async offer(finished: FinishedRun) {
       run = finished;
-      await loaded;
+      me = await getMe();
       if (run !== finished) return; // közben új játék indult
       if (me) return void submitIfRecord();
-      // Kijelentkezve: felajánljuk a belépést, és megjegyezzük a futást a lapban,
-      // hogy a fiókoldalon belépve/regisztrálva is beküldhető legyen (lásd run-submit.ts)
+      // Kijelentkezve: felajánljuk a belépést, és megjegyezzük a futást (ha ez az eddigi legjobb), hogy
+      // bárhol lép be vagy regisztrál utána, felkerüljön a ranglistára (lásd run-submit.ts)
       show('Szeretnéd magad látni a ranglétrán?');
       loginBtn.hidden = false;
       savePending(finished.ticket.token, encodeRecording(finished.recorder.recording), finished.score);

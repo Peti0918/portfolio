@@ -40,7 +40,10 @@ import { ONLINE } from '../lib/features';
         megáll: forgasd alá a lyukat! A <span class="red">piros zónák</span> azonnal végeznek veled.
       </p>
       <p class="controls">← → / A D vagy húzás egérrel, ujjal</p>
-      <button class="btn btn-primary" type="button" data-startbtn>Kezdés (Enter)</button>
+      <div class="start-actions">
+        <button class="btn btn-primary" type="button" data-startbtn>Kezdés (Enter)</button>
+        {ONLINE && <a class="btn" href="/ranglista">Ranglista</a>}
+      </div>
     </div>
 
     <!-- Játék vége -->
@@ -196,6 +199,12 @@ import { ONLINE } from '../lib/features';
   }
   .overlay[hidden] {
     display: none;
+  }
+  .start-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
   }
   .label {
     margin: 0;
