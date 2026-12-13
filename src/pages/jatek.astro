@@ -53,8 +53,8 @@ import { ONLINE } from '../lib/features';
           <div class="share" data-share hidden>
             <p data-share-text />
             <div class="share-actions">
-              <button class="btn" type="button" data-share-submit hidden>
-                Beküldés a ranglistára
+              <button class="btn" type="button" data-share-retry hidden>
+                Újrapróbálom
               </button>
               <button class="btn" type="button" data-share-login hidden>
                 Belépés vagy regisztráció
@@ -254,7 +254,7 @@ import { ONLINE } from '../lib/features';
     justify-content: center;
     gap: 0.5rem;
   }
-  .share-result:empty {
+  .share p:empty {
     display: none;
   }
   .share-result {

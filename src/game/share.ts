@@ -3,14 +3,23 @@
 // Folyamat:
 //   1. Már a játék előtt kérünk egy seed-tokent (POST /api/run/start), hogy indításkor ne kelljen várni.
 //      A játék a token seedjével indul (a szerver adja a tornyot, a kliens nem választhat könnyűt).
-//   2. Halál után a panel felajánlja a beküldést. Ha nincs bejelentkezve, előbb belép vagy regisztrál
-//      (ugyanebben az ablakban), és utána a futás magától beküldődik. A token 24 óráig érvényes.
+//   2. Halál után: ha be van jelentkezve, és rekordot döntött, a futás magától beküldődik (a ranglistán
+//      úgyis csak a legjobb számít). Ha nincs bejelentkezve, a panel felajánlja a belépést vagy regisztrációt
+//      (ugyanebben az ablakban), és utána ugyanez történik. A token 24 óráig érvényes.
 //   3. A szerver újraszámolja a futást, és megmondja az eredményt: helyezés, vagy hogy miért utasította el.
 // Ha a szerver nem érhető el (vagy élesben még ki van kapcsolva), a játék ugyanúgy megy, csak panel nincs.
 
-import { api, errorText, getMe } from '../lib/api';
+import { api, errorText, getMe, type Me } from '../lib/api';
 import type { AuthDetail } from '../lib/auth-ui';
-import { clearPending, isFinalError, resultText, savePending, submitRecording } from '../lib/run-submit';
+import {
+  clearPending,
+  isFinalError,
+  isRecord,
+  notRecordText,
+  resultText,
+  savePending,
+  submitRecording,
+} from '../lib/run-submit';
 import { encodeRecording, type Recorder } from './replay';
 
 export interface Ticket {
@@ -54,64 +63,76 @@ interface FinishedRun {
 export function setupShare(root: HTMLElement) {
   const panel = root.querySelector<HTMLElement>('[data-share]')!;
   const textEl = panel.querySelector<HTMLElement>('[data-share-text]')!;
-  const submitBtn = panel.querySelector<HTMLButtonElement>('[data-share-submit]')!;
+  const retryBtn = panel.querySelector<HTMLButtonElement>('[data-share-retry]')!;
   const loginBtn = panel.querySelector<HTMLButtonElement>('[data-share-login]')!;
   const resultEl = panel.querySelector<HTMLElement>('[data-share-result]')!;
   const dialog = root.querySelector<HTMLDialogElement>('dialog[data-auth-dialog]')!;
   root.querySelector<HTMLElement>('[data-online-links]')!.hidden = false;
 
-  let nickname: string | null = null;
-  void getMe().then((me) => (nickname = me?.nickname ?? null));
+  // A bejelentkezett játékos és a szerveren tárolt rekordja (null: nincs bejelentkezve)
+  let me: Me | null = null;
+  const loaded = getMe().then((m) => (me = m));
 
   let run: FinishedRun | null = null;
 
-  function render() {
-    if (!run) return;
-    textEl.textContent = 'Szeretnéd magad látni a ranglétrán?';
-    submitBtn.hidden = !nickname;
-    loginBtn.hidden = !!nickname;
+  function show(text: string, result = '') {
+    textEl.textContent = text;
+    resultEl.textContent = result;
+    retryBtn.hidden = true;
+    loginBtn.hidden = true;
+    panel.hidden = !text && !result;
   }
 
-  async function submit() {
-    if (!run) return;
+  /** Bejelentkezve: rekordnál magától beküldjük, különben csak kiírjuk, hogy nem rekord. */
+  async function submitIfRecord() {
+    if (!run || !me) return;
     const current = run;
-    submitBtn.disabled = true;
-    resultEl.textContent = 'A szerver ellenőrzi a futást…';
+    if (!isRecord(current.score, me.best)) {
+      run = null;
+      clearPending();
+      show('', notRecordText(me.best));
+      return;
+    }
+    show('', 'Új rekord! A szerver ellenőrzi a futást…');
     try {
       const data = await submitRecording(current.ticket.token, encodeRecording(current.recorder.recording));
       run = null; // beküldve: még egyszer nem lehet
       clearPending();
-      submitBtn.hidden = true;
-      loginBtn.hidden = true;
-      resultEl.textContent = resultText(data);
+      if (data.best) me.best = data.best;
+      show('', resultText(data));
     } catch (e) {
-      if (isFinalError(e)) clearPending();
-      resultEl.textContent = errorText(e);
-    } finally {
-      submitBtn.disabled = false;
+      const final = isFinalError(e);
+      if (final) {
+        run = null;
+        clearPending();
+      }
+      show('', errorText(e));
+      retryBtn.hidden = final; // hálózati vagy szerverhiba: újra lehet próbálni
     }
   }
 
-  submitBtn.addEventListener('click', () => void submit());
+  retryBtn.addEventListener('click', () => void submitIfRecord());
   loginBtn.addEventListener('click', () => dialog.showModal());
   dialog.querySelector('[data-close]')!.addEventListener('click', () => dialog.close());
-  // Sikeres belépés vagy regisztráció után: bezárjuk az ablakot, és beküldjük a várakozó futást
-  dialog.addEventListener('fth:auth', (e) => {
-    nickname = (e as CustomEvent<AuthDetail>).detail.nickname;
+  // Sikeres belépés vagy regisztráció után: bezárjuk az ablakot, lekérjük a rekordját, és ha kell, beküldjük
+  dialog.addEventListener('fth:auth', async () => {
     setTimeout(() => dialog.close(), 600);
-    render();
-    void submit();
+    me = await getMe();
+    void submitIfRecord();
   });
 
   return {
-    /** Halál után: felajánlja a beküldést (csak szerveres seeddel indult, God mód nélküli futásnál). */
-    offer(finished: FinishedRun) {
+    /** Halál után (csak szerveres seeddel indult, God mód nélküli futásnál). */
+    async offer(finished: FinishedRun) {
       run = finished;
-      resultEl.textContent = '';
-      panel.hidden = false;
-      render();
-      // Kijelentkezve: megjegyezzük a lapban, hogy a fiókoldalon belépve/regisztrálva is beküldhető legyen
-      if (!nickname) savePending(finished.ticket.token, encodeRecording(finished.recorder.recording), finished.score);
+      await loaded;
+      if (run !== finished) return; // közben új játék indult
+      if (me) return void submitIfRecord();
+      // Kijelentkezve: felajánljuk a belépést, és megjegyezzük a futást a lapban,
+      // hogy a fiókoldalon belépve/regisztrálva is beküldhető legyen (lásd run-submit.ts)
+      show('Szeretnéd magad látni a ranglétrán?');
+      loginBtn.hidden = false;
+      savePending(finished.ticket.token, encodeRecording(finished.recorder.recording), finished.score);
     },
     hide() {
       run = null;

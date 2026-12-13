@@ -1,7 +1,15 @@
 // A fiókoldal működése (src/components/online/Fiok.astro).
 
 import { api, errorText, getMe, type Me } from './api';
-import { clearPending, isFinalError, peekPending, resultText, submitRecording } from './run-submit';
+import {
+  clearPending,
+  isFinalError,
+  isRecord,
+  notRecordText,
+  peekPending,
+  resultText,
+  submitRecording,
+} from './run-submit';
 
 export function setupAccount(root: HTMLElement) {
   const statusEl = root.querySelector<HTMLElement>('[data-status]')!;
@@ -40,6 +48,12 @@ export function setupAccount(root: HTMLElement) {
   async function submitPending() {
     const p = peekPending();
     if (!p) return;
+    const me = await getMe();
+    if (me && !isRecord(p.score, me.best)) {
+      clearPending();
+      say(`A legutóbbi futásod (${p.score} szint): ${notRecordText(me.best)}`, true);
+      return;
+    }
     say(`A legutóbbi futásodat (${p.score} szint) beküldjük a ranglistára…`, true);
     try {
       const r = await submitRecording(p.token, p.bytes);

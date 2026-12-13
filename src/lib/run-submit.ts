@@ -43,6 +43,17 @@ export function resultText(r: SubmitResult): string {
   return text;
 }
 
+type Best = { score: number; rank: number } | null;
+
+/** Csak a rekordot küldjük be: a ranglistán úgyis csak a legjobb futás számít. */
+export function isRecord(score: number, best: Best): boolean {
+  return score > (best?.score ?? 0);
+}
+
+export function notRecordText(best: Best): string {
+  return `Nem döntöttél rekordot, ezért nem küldtük be. A rekordod ${best?.score ?? 0} szint${best ? ` (${best.rank}. hely)` : ''}.`;
+}
+
 /** Ezeknél a hibáknál a futást már nem lehet beküldeni, felesleges tovább őrizni. */
 export function isFinalError(e: unknown): boolean {
   return e instanceof ApiError && ['already_submitted', 'expired_token', 'bad_token', 'bad_size'].includes(e.code);
