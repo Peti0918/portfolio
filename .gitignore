@@ -9,6 +9,8 @@ node_modules/
 # környezeti változók / titkok
 .env
 .env.*
+# kivétel: a helyi "online" build beállításai (nincs bennük titok, csak a Turnstile teszt site key)
+!.env.online
 .dev.vars
 
 # saját tervek (helyben maradnak, a repóba nem kerülnek)

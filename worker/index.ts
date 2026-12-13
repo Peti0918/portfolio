@@ -9,7 +9,8 @@ import { decodeRecording } from '../src/game/replay';
 import { verifyBytes } from '../src/game/verify';
 import * as auth from './auth';
 import { cleanup } from './cleanup';
-import { getSession, HttpError, json, originAllowed } from './http';
+import { invalidateLeaderboard, leaderboard, rankOf } from './leaderboard';
+import { getSession, HttpError, json, originAllowed, readJson } from './http';
 import { clientIp, rateLimit } from './limits';
 import { issueToken, readToken } from './token';
 
@@ -34,6 +35,11 @@ export default {
         case 'POST /api/run/submit':
           await rateLimit(env.RUN_LIMIT, 'submit', clientIp(request));
           return await submitRun(request, env);
+        case 'POST /api/run/report':
+          await rateLimit(env.RUN_LIMIT, 'report', clientIp(request));
+          return await reportRun(request, env);
+        case 'GET /api/leaderboard':
+          return await leaderboard(request, env, ctx);
 
         case 'POST /api/auth/register/start':
           return await auth.registerStart(request, env, ctx);
@@ -132,8 +138,9 @@ async function submitRun(request: Request, env: Env): Promise<Response> {
     stats = JSON.stringify(s);
   }
 
-  await env.DB.prepare(
-    `UPDATE runs SET status = ?, score = ?, ticks = ?, replay = ?, reject_reason = ?, flags = ?, stats = ? WHERE nonce = ?`,
+  const run = await env.DB.prepare(
+    `UPDATE runs SET status = ?, score = ?, ticks = ?, replay = ?, reject_reason = ?, flags = ?, stats = ? WHERE nonce = ?
+     RETURNING id`,
   )
     .bind(
       verdict.ok ? 'accepted' : 'rejected',
@@ -145,17 +152,64 @@ async function submitRun(request: Request, env: Env): Promise<Response> {
       stats,
       claims.nonce,
     )
-    .run();
+    .first<{ id: number }>();
+
+  // Ranglista: ha be van jelentkezve, és ez a legjobb futása, frissül a best_scores sora
+  let newBest = false;
+  let best: { score: number; rank: number } | null = null;
+  if (session) {
+    if (verdict.ok) {
+      const up = await env.DB.prepare(
+        `INSERT INTO best_scores (user_id, run_id, score, achieved_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (user_id) DO UPDATE SET run_id = excluded.run_id, score = excluded.score, achieved_at = excluded.achieved_at
+         WHERE excluded.score > best_scores.score`,
+      )
+        .bind(session.userId, run!.id, verdict.score, now)
+        .run();
+      newBest = up.meta.changes > 0;
+      // Adattakarékosság: elfogadott futásnak csak a legjobbjának a felvételét tartjuk meg
+      await env.DB.prepare(
+        `UPDATE runs SET replay = NULL WHERE user_id = ?1 AND status = 'accepted' AND replay IS NOT NULL
+         AND id != (SELECT run_id FROM best_scores WHERE user_id = ?1)`,
+      )
+        .bind(session.userId)
+        .run();
+      if (newBest) await invalidateLeaderboard(request);
+    }
+    best = await rankOf(env, session.userId);
+  }
 
   return json({
     ok: verdict.ok,
+    runId: run!.id,
     score: verdict.score,
     reason: verdict.reason,
+    newBest,
+    best,
     // A gyanújeleket a játékos is látja (D8: nincs titkos büntetés)
     flags,
     // fejlesztés közben a teljes napló és a mérés is látszik
     ...(env.API_DEV === '1' && { log: verdict.log, serverMs, segments: verdict.segments, stats: stats && JSON.parse(stats) }),
   });
+}
+
+/**
+ * "Szerintem ez hiba" (D8): a játékos jelezheti, ha szerinte tévesen utasítottuk el a futását.
+ * Csak a saját, elutasított futására, és csak egyszer. A felvétel 30 napig megmarad, így újra megnézhető.
+ */
+async function reportRun(request: Request, env: Env): Promise<Response> {
+  const session = await getSession(request, env);
+  if (!session) throw new HttpError(401, 'not_logged_in');
+  const { runId } = await readJson(request);
+  if (!Number.isSafeInteger(runId)) throw new HttpError(400, 'bad_run');
+  const done = await env.DB.prepare(
+    `UPDATE runs SET reported_at = ? WHERE id = ? AND user_id = ? AND status = 'rejected' AND reported_at IS NULL`,
+  )
+    .bind(Date.now(), runId, session.userId)
+    .run();
+  if (done.meta.changes === 0) throw new HttpError(404, 'bad_run');
+  console.warn('Hibabejelentés elutasított futásra', runId); // a naplóban látszik, ide kell nézni
+  return json({ ok: true });
 }
 
 /** Csak fejlesztéshez: token nélküli ellenőrzés (a csalólabor és a CPU-mérés használja). */

@@ -13,11 +13,11 @@ Személyes portfólió oldal: projektek, könyv (Necromancer), böngészős ját
 | `npm run build`   | Az oldal elkészítése a `dist/` mappába              |
 | `npm run preview` | A kész build megnézése helyben                      |
 | `npm run deploy`  | Build + feltöltés a Cloudflare-re (`wrangler deploy`) |
-| `npm run dev:api` | Build + a helyi Worker (API) a 8787-es porton. Az `npm run dev` az `/api` kéréseket ide továbbítja |
+| `npm run dev:api` | Build online módban (`.env.online`) + a helyi Worker (API) a 8787-es porton. Az `npm run dev` az `/api` kéréseket ide továbbítja |
 | `npm run db:migrate:local` | Az adatbázis-migrációk lefuttatása a helyi D1-en |
 | `npm run types`   | A Worker típusainak újragenerálása (`wrangler.jsonc` módosítása után) |
 
-## Helyi API (ranglista, fejlesztés alatt)
+## Helyi API (ranglista, fiókok)
 
 1. Hozd létre a `.dev.vars` fájlt (nem kerül a gitbe):
    ```
@@ -32,11 +32,18 @@ Személyes portfólió oldal: projektek, könyv (Necromancer), böngészős ját
    (A Turnstile titkos kulcsa itt a Cloudflare tesztkulcsa: mindig elfogadja az `XXXX.DUMMY.TOKEN.XXXX` tokent.)
    Véletlen szöveg: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
 2. `npm run db:migrate:local`
-3. Két terminálban: `npm run dev:api` és `npm run dev`
+3. `npm run dev:api`, utána http://localhost:8787 (a teljes oldal a ranglistával, fiókkal, adatvédelmi oldallal).
+   Gyors fejlesztéshez egy második terminálban `npm run dev` is (http://localhost:4321, az `/api` a 8787-re megy).
 4. Csalólabor: http://localhost:4321/teszt/fizika/csalas
-5. Fiókrendszer-teszt (66 eset: regisztráció, belépés, jelszó, törlés, enumeration, Turnstile, korlátok, HIBP, Cron): `npm run test:auth`
+5. Fiókrendszer-teszt (84 eset: regisztráció, belépés, jelszó, törlés, enumeration, Turnstile, korlátok, HIBP, Cron, ranglista, gyorsítótár, hibajelentés): `npm run test:auth`
    (magától indít és állít le egy helyi Workert a 8788-as porton)
 
 Helyben a levelek nem mennek ki: a `wrangler dev` konzolján látszanak (az ellenőrző kóddal együtt), a tartalmuk pedig a `.wrangler/tmp/email` mappába kerül.
 
-Élesben az API ki van kapcsolva, amíg az `API_ENABLED` változó nincs beállítva.
+Az online rész (ranglista, fiók, adatvédelmi oldal, megosztás a játékban) kapcsolóval működik: a `PUBLIC_ONLINE=1`
+build-változó nélkül ezek az oldalak el sem készülnek, a Workerben pedig az API ki van kapcsolva, amíg az
+`API_ENABLED` változó nincs beállítva. Élesítéskor kell egy `.env.production` (nem kerül a gitbe):
+```
+PUBLIC_ONLINE=1
+PUBLIC_TURNSTILE_SITE_KEY=<a Turnstile widget site key-e>
+```

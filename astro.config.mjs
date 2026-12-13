@@ -35,10 +35,16 @@ export default defineConfig({
         "img-src 'self' data:",
         "font-src 'self'",
         "connect-src 'self'",
+        // a Turnstile robotellenőrzés egy iframe-ben fut a Cloudflare domainjéről
+        'frame-src https://challenges.cloudflare.com',
         "object-src 'none'",
         "base-uri 'self'",
         "form-action 'self'",
       ],
+      // a saját szkriptek hash alapján, a Turnstile szkriptje a Cloudflare domainjéről (csak ha kell, lusta betöltéssel)
+      scriptDirective: {
+        resources: ["'self'", 'https://challenges.cloudflare.com'],
+      },
       styleDirective: {
         resources: [
           { resource: "'self'", kind: 'element' },

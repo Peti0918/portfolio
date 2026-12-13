@@ -1,0 +1,187 @@
+---
+// Belépés, regisztráció (e-mail → kód → jelszó és becenév) és elfelejtett jelszó, egy helyen.
+// A fiókoldal (/fiok) és a játék "Megosztod az eredményed?" ablaka is ezt használja.
+// Sikeres belépéskor a gyökérelem egy "fth:auth" eseményt küld (detail: { nickname }).
+// A működés: src/lib/auth-ui.ts
+---
+
+<div class="auth" data-auth>
+  <!-- Belépés -->
+  <form data-view="login" novalidate>
+    <h2>Belépés</h2>
+    <label>E-mail cím <input name="email" type="email" autocomplete="email" required /></label>
+    <label>Jelszó <input name="password" type="password" autocomplete="current-password" required /></label>
+    <div class="ts" data-ts="login" hidden></div>
+    <button class="btn btn-primary" type="submit">Belépés</button>
+    <p class="switch">
+      <button type="button" class="linkbtn" data-go="register-email">Még nincs fiókom</button>
+      ·
+      <button type="button" class="linkbtn" data-go="reset-email">Elfelejtettem a jelszavam</button>
+    </p>
+  </form>
+
+  <!-- Regisztráció 1/3: e-mail cím -->
+  <form data-view="register-email" novalidate hidden>
+    <h2>Regisztráció</h2>
+    <p class="note">Küldünk egy 6 jegyű kódot, ezzel igazolod, hogy a cím a tiéd.</p>
+    <label>E-mail cím <input name="email" type="email" autocomplete="email" required /></label>
+    <div class="ts" data-ts="register"></div>
+    <button class="btn btn-primary" type="submit">Kód küldése</button>
+    <p class="switch"><button type="button" class="linkbtn" data-go="login">Már van fiókom</button></p>
+  </form>
+
+  <!-- Regisztráció 2/3: kód -->
+  <form data-view="register-code" novalidate hidden>
+    <h2>Írd be a kódot</h2>
+    <p class="note">Ha a(z) <strong data-email></strong> címhez még nincs fiók, elküldtük rá a kódot. 10 percig érvényes.</p>
+    <label>Kód <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="\d{6}" maxlength="6" required /></label>
+    <button class="btn btn-primary" type="submit">Tovább</button>
+    <p class="switch"><button type="button" class="linkbtn" data-go="register-email">Új kód kérése</button></p>
+  </form>
+
+  <!-- Regisztráció 3/3: becenév, jelszó, beleegyezés -->
+  <form data-view="register-finish" novalidate hidden>
+    <h2>Utolsó lépés</h2>
+    <label>
+      Becenév (ez látszik a ranglistán)
+      <input name="nickname" autocomplete="nickname" minlength="3" maxlength="16" required />
+      <span class="hint">3–16 karakter: betűk (ékezetesek is), számok, _ és -</span>
+    </label>
+    <label>
+      Jelszó
+      <input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required />
+      <span class="hint">Legalább 10 karakter. Egy hosszabb mondat is jó.</span>
+    </label>
+    <label class="check"><input name="age16" type="checkbox" required /> Elmúltam 16 éves.</label>
+    <label class="check">
+      <input name="privacy" type="checkbox" required />
+      Elolvastam az <a href="/adatvedelem" target="_blank">adatkezelési tájékoztatót</a>.
+    </label>
+    <button class="btn btn-primary" type="submit">Fiók létrehozása</button>
+  </form>
+
+  <!-- Elfelejtett jelszó 1/2 -->
+  <form data-view="reset-email" novalidate hidden>
+    <h2>Új jelszó</h2>
+    <p class="note">Ha van fiók ezzel a címmel, küldünk rá egy kódot.</p>
+    <label>E-mail cím <input name="email" type="email" autocomplete="email" required /></label>
+    <div class="ts" data-ts="reset"></div>
+    <button class="btn btn-primary" type="submit">Kód küldése</button>
+    <p class="switch"><button type="button" class="linkbtn" data-go="login">Vissza a belépéshez</button></p>
+  </form>
+
+  <!-- Elfelejtett jelszó 2/2 -->
+  <form data-view="reset-code" novalidate hidden>
+    <h2>Új jelszó</h2>
+    <p class="note">Ha a(z) <strong data-email></strong> címhez van fiók, elküldtük rá a kódot. 15 percig érvényes.</p>
+    <label>Kód <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="\d{6}" maxlength="6" required /></label>
+    <label>
+      Új jelszó
+      <input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required />
+    </label>
+    <button class="btn btn-primary" type="submit">Jelszó mentése</button>
+    <p class="note">Mentés után minden más eszközön kijelentkeztetünk.</p>
+  </form>
+
+  <p class="msg" data-msg role="alert" hidden></p>
+</div>
+
+<style>
+  .auth {
+    width: 100%;
+    max-width: 24rem;
+    text-align: left;
+  }
+  form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+  form[hidden] {
+    display: none;
+  }
+  h2 {
+    margin: 0 0 0.25rem;
+    font-family: var(--font-display);
+    font-size: 1.6rem;
+  }
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-weight: 600;
+  }
+  input:not([type='checkbox']) {
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-weight: 400;
+  }
+  input:focus-visible {
+    border-color: var(--accent);
+  }
+  label.check {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 0.5rem;
+    font-weight: 400;
+  }
+  label.check input {
+    margin-top: 0.35rem;
+  }
+  .hint,
+  .note {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    font-weight: 400;
+  }
+  .switch {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--text-muted);
+  }
+  .linkbtn {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    cursor: pointer;
+  }
+  .linkbtn:hover {
+    text-decoration: underline;
+  }
+  .ts {
+    min-height: 65px; /* a widget helye, hogy ne ugráljon az oldal betöltéskor */
+  }
+  .ts[hidden] {
+    display: none;
+  }
+  .msg {
+    margin: 1rem 0 0;
+    padding: 0.6rem 0.8rem;
+    border-radius: var(--radius);
+    border: 1px solid #c0392b;
+    color: var(--text);
+  }
+  .msg.ok {
+    border-color: var(--accent);
+  }
+  .msg[hidden] {
+    display: none;
+  }
+  button[disabled] {
+    opacity: 0.6;
+    cursor: wait;
+  }
+</style>
+
+<script>
+  import { setupAuth } from '../lib/auth-ui';
+
+  document.querySelectorAll<HTMLElement>('[data-auth]').forEach(setupAuth);
+</script>

@@ -4,7 +4,8 @@
 import { spawn } from 'node:child_process';
 import { unstable_dev } from 'wrangler';
 const [, , LOG, PORT] = process.argv;
-const worker = await unstable_dev('worker/index.ts', { config: 'wrangler.jsonc', port: Number(PORT), local: true, experimental: { disableExperimentalWarning: true } });
+const worker = await unstable_dev('worker/index.ts', { config: 'wrangler.jsonc', port: Number(PORT), local: true, vars: { EMAIL_DAILY_LIMIT: '100000' }, // a helyi D1 napi levélkerete futásról futásra gyűlik
+   experimental: { disableExperimentalWarning: true } });
 const code = await new Promise((resolve) => {
   const p = spawn(process.execPath, ['.wrangler/tmp/auth-e2e.mjs', LOG], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, API_BASE: `http://127.0.0.1:${PORT}` } });
   p.stdout.pipe(process.stderr); p.stderr.pipe(process.stderr);

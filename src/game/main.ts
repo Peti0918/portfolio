@@ -6,6 +6,8 @@ import { runFlags, runStats } from './heuristics';
 import { GameRenderer } from './renderer';
 import { LAST_RECORDING_KEY, Recorder, encodeRecording, toBase64, verifySegment } from './replay';
 import { Sound } from './sound';
+import { RunTickets, setupShare, type Ticket } from './share';
+import { ONLINE } from '../lib/features';
 
 const BEST_KEY = 'fth-best'; // a helyi rekord kulcsa a localStorage-ban
 
@@ -48,13 +50,29 @@ export function mountGame(root: HTMLElement) {
     last = performance.now();
   }
 
+  // Online rész (ranglista): csak ha be van kapcsolva (lásd src/lib/features.ts)
+  const tickets = ONLINE ? new RunTickets() : null;
+  const share = ONLINE ? setupShare(root) : null;
+  let ticket: Ticket | null = null; // a mostani játék seed-tokenje (null: helyi seed, nem küldhető be)
+
   const renderer = new GameRenderer(canvas);
   let game = newGame();
+  // Ha a token az indítás előtt megérkezik, a játékot már a szerver seedjével kezdjük
+  if (tickets) {
+    tickets.onReady = () => {
+      if (!started && ticket === null) {
+        game = newGame();
+        renderer.reset(game);
+      }
+    };
+  }
   let best = Number(localStorage.getItem(BEST_KEY) ?? 0);
   bestEl.textContent = String(best);
 
   function newGame() {
-    const g = new Game();
+    ticket = tickets?.take() ?? null;
+    const runTicket = ticket;
+    const g = new Game(runTicket?.seed);
     const startedAt = performance.now(); // a fali időhöz (heurisztika: gyorsabb-e a játék a valós időnél)
     // Minden futást felveszünk (a bemeneteket és 2 másodpercenként az állapotot): később ezt küldjük
     // be a ranglistára, és a szerver ebből ellenőrzi a pontszámot
@@ -71,6 +89,9 @@ export function mountGame(root: HTMLElement) {
     g.onDeath = (reason) => {
       sound.death();
       if (import.meta.env.DEV) checkRecording(recorder, g.usedGodMode, performance.now() - startedAt);
+      // Beküldeni csak a szerver seedjével indult, God mód nélküli futást lehet
+      if (runTicket && !g.usedGodMode) share?.offer({ ticket: runTicket, recorder, score: g.score });
+      else share?.hide();
       // a piros zónán is ott marad a nyoma (de ha alulról érte, a szint aljára nem fröccsenhet)
       if (reason === 'danger' && !g.diedFromBelow) renderer.splat(g, true);
       if (g.score > best && !g.usedGodMode) {
@@ -124,7 +145,16 @@ export function mountGame(root: HTMLElement) {
   const keys = { left: false, right: false };
   const updateInput = () => game.setInput((keys.right ? 1 : 0) - (keys.left ? 1 : 0));
 
+  // Ha valaki egy mezőbe gépel (belépés), vagy egy gombon nyom Entert, az ne irányítsa a játékot
+  const notForGame = (e: KeyboardEvent) => {
+    const t = e.target instanceof HTMLElement ? e.target : null;
+    if (!t) return false;
+    if (t.closest('input, textarea, select, dialog')) return true;
+    return (e.code === 'Enter' || e.code === 'Space') && t.closest('button, a') !== null && t !== restartBtn;
+  };
+
   window.addEventListener('keydown', (e) => {
+    if (notForGame(e)) return;
     if (!started) {
       const startKeys = ['ArrowLeft', 'KeyA', 'ArrowRight', 'KeyD', 'Space', 'Enter'];
       if (!startKeys.includes(e.code)) return;
@@ -143,6 +173,7 @@ export function mountGame(root: HTMLElement) {
     updateInput();
   });
   window.addEventListener('keyup', (e) => {
+    if (notForGame(e)) return;
     if (['ArrowLeft', 'KeyA'].includes(e.code)) keys.left = false;
     else if (['ArrowRight', 'KeyD'].includes(e.code)) keys.right = false;
     else return;

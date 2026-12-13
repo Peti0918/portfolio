@@ -15,10 +15,14 @@ function check(name: string, cond: boolean, extra: unknown = '') {
   console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}`, cond ? '' : extra);
 }
 
+// Minden kliens saját „IP-címről” jön (CF-Connecting-IP), így a tesztek nem osztoznak egy percenkénti
+// korláton. Élesben ezt a fejlécet a Cloudflare írja felül, a kliens nem hamisíthatja.
+let nextIp = 1;
 class Client {
   cookie = '';
+  constructor(public ip = `10.0.${Math.floor(nextIp / 250)}.${(nextIp++ % 250) + 1}`) {}
   async req(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
-    const h: Record<string, string> = { ...headers };
+    const h: Record<string, string> = { 'CF-Connecting-IP': this.ip, ...headers };
     if (body !== undefined && !(body instanceof Uint8Array)) h['Content-Type'] ??= 'application/json';
     if (this.cookie) h['Cookie'] = this.cookie;
     const res = await fetch(BASE + path, {
@@ -170,6 +174,35 @@ console.log(`     teljes ellenőrzés: ${sub.data.segments} szelet, ${sub.data.s
 console.log(`     statisztika: ${JSON.stringify(sub.data.stats)}`);
 check('heurisztika: a bot futása gyorsabb a valós időnél → megjelölve, de elfogadva', sub.data.ok === true && sub.data.flags.includes('faster_than_real_time'), sub.data.flags);
 
+// --- ranglista (11. lépés) ----------------------------------------------------------------------
+check('beküldés: új rekord + helyezés', sub.data.newBest === true && sub.data.best?.score === sub.data.score && sub.data.best.rank >= 1, sub.data.best);
+const lb1 = await new Client().get('/api/leaderboard');
+const lb2 = await new Client().get('/api/leaderboard');
+const mine = lb2.data.entries?.find((e: any) => e.nickname === aliceNick);
+check('ranglista: rajta van a becenév és a pont, jelölve a gyanús futás', !!mine && mine.score === sub.data.score && mine.flagged === true, mine);
+check('ranglista: első lekérés MISS, a második a gyorsítótárból (HIT)', lb1.headers.get('x-cache') === 'MISS' && lb2.headers.get('x-cache') === 'HIT', [lb1.headers.get('x-cache'), lb2.headers.get('x-cache')]);
+check('ranglista: a böngésző nem tárolja (no-cache)', lb2.headers.get('cache-control') === 'no-cache');
+const me2 = await a.get('/api/me');
+check('/api/me: legjobb eredmény és helyezés', me2.data.best?.score === sub.data.score && me2.data.best.rank === mine?.rank, me2.data.best);
+
+// gyengébb futás: nem írja felül a rekordot
+const st2 = await a.post('/api/run/start');
+let weak = botRun(st2.data.seed, 3600);
+const sub2 = await a.req('POST', '/api/run/submit', encodeRecording(weak), { 'X-Run-Token': st2.data.token, 'Content-Type': 'application/octet-stream' });
+check('második futás: rekord csak akkor, ha jobb', sub2.data.ok && sub2.data.newBest === (sub2.data.score > sub.data.score) && sub2.data.best.score === Math.max(sub.data.score, sub2.data.score), sub2.data);
+const replays = sql(`SELECT COUNT(*) AS n FROM runs WHERE user_id = (SELECT id FROM users WHERE nickname = '${aliceNick}') AND status = 'accepted' AND replay IS NOT NULL`)[0].n;
+check('adattakarékosság: csak a legjobb futás felvétele marad meg', replays === 1, replays);
+
+// elutasított futás + "Szerintem ez hiba"
+const st3 = await a.post('/api/run/start');
+const wrongSeed = botRun((st3.data.seed + 1) >>> 0, 3600);
+const sub3 = await a.req('POST', '/api/run/submit', encodeRecording(wrongSeed), { 'X-Run-Token': st3.data.token, 'Content-Type': 'application/octet-stream' });
+check('rossz seeddel → elutasítva, van runId', sub3.data.ok === false && Number.isInteger(sub3.data.runId), sub3.data);
+check('"Szerintem ez hiba" → 200', (await a.post('/api/run/report', { runId: sub3.data.runId })).status === 200);
+check('ugyanarra másodszor → 404', (await a.post('/api/run/report', { runId: sub3.data.runId })).status === 404);
+check('elfogadott futásra nem lehet hibát jelezni', (await a.post('/api/run/report', { runId: sub.data.runId })).status === 404);
+check('más futására nem lehet (bejelentkezés nélkül 401)', (await new Client().post('/api/run/report', { runId: sub3.data.runId })).status === 401);
+
 // --- becenév --------------------------------------------------------------------------------
 const bobC = new Client();
 const rb = await register(bobC, bob, `Bob_${tag}`.slice(0, 16));
@@ -180,6 +213,18 @@ const n1 = await bobC.post('/api/me/nickname', { nickname: `Bobó_${tag}`.slice(
 check('becenév módosítása → 200', n1.status === 200, n1);
 const n2 = await bobC.post('/api/me/nickname', { nickname: `Bobi_${tag}`.slice(0, 16) });
 check('naponta egyszer → 429', n2.status === 429 && n2.data.error === 'nickname_too_soon', n2);
+
+// Bob is felkerül, aztán becenevet vált: a ranglista gyorsítótára törlődik, az új név látszik
+const stB = await bobC.post('/api/run/start');
+const subB = await bobC.req('POST', '/api/run/submit', encodeRecording(botRun(stB.data.seed, 3600)), { 'X-Run-Token': stB.data.token, 'Content-Type': 'application/octet-stream' });
+check('Bob futása elfogadva', subB.data.ok === true, subB.data);
+await new Client().get('/api/leaderboard'); // gyorsítótárba kerül
+sql(`UPDATE users SET nickname_changed_at = 0 WHERE nickname = '${n1.data.nickname}'`); // a napi korlát kikerülése a teszthez
+const n3 = await bobC.post('/api/me/nickname', { nickname: `Robi_${tag}`.slice(0, 16) });
+const lb3 = await new Client().get('/api/leaderboard');
+check('becenévváltás után a ranglista friss (MISS) és az új név látszik', lb3.headers.get('x-cache') === 'MISS' && lb3.data.entries.some((e: any) => e.nickname === n3.data.nickname), lb3.headers.get('x-cache'));
+const ranks = lb3.data.entries.map((e: any) => e.score);
+check('ranglista: pont szerint csökkenő sorrend', ranks.every((v: number, i: number) => i === 0 || ranks[i - 1] >= v));
 
 // --- jelszómódosítás --------------------------------------------------------------------------
 check('rossz régi jelszó → 403', (await a.post('/api/me/password', { oldPassword: 'nem ez a jelszó', newPassword: PW + '2' })).status === 403);
@@ -228,9 +273,10 @@ check('lejárt munkamenet → 401', (await ex.get('/api/me')).status === 401);
 
 // --- adatletöltés, törlés ----------------------------------------------------------------------
 const exp = await a.get('/api/me/export');
-check('export: cím, futás, felvétel', exp.status === 200 && exp.data.account.email === alice && exp.data.runs.length === 1 && !!exp.data.runs[0].replayBase64Url, exp.status);
+check('export: cím, futás, felvétel', exp.status === 200 && exp.data.account.email === alice && exp.data.runs.length === 3 && exp.data.runs.filter((r: any) => r.replayBase64Url).length === 2, exp.status);
 check('export: letöltésként', (exp.headers.get('content-disposition') ?? '').startsWith('attachment'));
 check('export: nincs benne jelszó-hash', !JSON.stringify(exp.data).includes('argon2'));
+check('export: ranglista-helyezés és a hibajelzés', !!exp.data.leaderboard?.rank && exp.data.runs.some((r: any) => r.reportedAt), exp.data.leaderboard);
 
 const uid = sql(`SELECT id FROM users WHERE nickname = '${aliceNick}'`)[0].id;
 check('törlés rossz jelszóval → 403', (await a.post('/api/me/delete', { password: PW })).status === 403);
@@ -241,6 +287,9 @@ const left = sql(
 )[0];
 check('törlés után nem marad adat (users, sessions, runs)', left.u === 0 && left.s === 0 && left.r === 0, left);
 check('törlés után a süti érvénytelen', (await a.get('/api/me')).status === 401);
+const lb4 = await new Client().get('/api/leaderboard');
+check('törlés után eltűnik a ranglistáról', !lb4.data.entries.some((e: any) => e.nickname === aliceNick));
+check('törlés után nincs best_scores sora', sql(`SELECT COUNT(*) AS n FROM best_scores WHERE user_id = ${uid}`)[0].n === 0);
 check('a törölt fiókkal nem lehet belépni', (await new Client().post('/api/auth/login', { email: alice, password: PW + '3' })).status === 401);
 
 // --- napi takarítás (Cron) ----------------------------------------------------------------------
@@ -251,7 +300,7 @@ const leftSessions = sql('SELECT COUNT(*) AS n FROM sessions')[0].n;
 check('Cron: a lejárt munkamenetek törlődnek', cron.ok && leftSessions === 0, { status: cron.status, leftSessions });
 
 // --- kérésszám-korlát (a végén, mert elhasználja a percenkénti keretet) --------------------------
-const burst = await Promise.all(Array.from({ length: 30 }, () => new Client().post('/api/auth/register/verify', { email: carol, code: '123456' })));
+const burst = await Promise.all(Array.from({ length: 30 }, () => new Client('10.9.9.9').post('/api/auth/register/verify', { email: carol, code: '123456' })));
 const limited = burst.filter((r) => r.status === 429).length;
 check('30 gyors kérés egy IP-ről: a korlát (20/perc) felett 429', limited >= 5, burst.map((r) => r.status).join(' '));
 

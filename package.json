@@ -5,7 +5,7 @@
   "private": true,
   "scripts": {
     "dev": "astro dev",
-    "dev:api": "astro build && wrangler dev --port 8787",
+    "dev:api": "astro build --mode online && wrangler dev --port 8787",
     "db:migrate:local": "wrangler d1 migrations apply fth --local",
     "build": "astro build",
     "preview": "astro preview",

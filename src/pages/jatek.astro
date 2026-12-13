@@ -3,6 +3,8 @@
 // A játék kódja a src/game mappában van; itt csak a felület és a betöltés.
 // A játéktér a fejléc alatt kitölti a képernyőt, az oldal nem görgethető.
 import BaseLayout from '../layouts/BaseLayout.astro';
+import AuthForms from '../components/AuthForms.astro';
+import { ONLINE } from '../lib/features';
 ---
 
 <BaseLayout title="Falling to Hell" description="Böngészős 3D ügyességi játék: juss le minél mélyebbre a toronyban!">
@@ -46,8 +48,45 @@ import BaseLayout from '../layouts/BaseLayout.astro';
       <h2>Vége!</h2>
       <p data-reason></p>
       <p class="final">Szint: <strong data-final>0</strong></p>
+      {
+        ONLINE && (
+          <div class="share" data-share hidden>
+            <p data-share-text />
+            <div class="share-actions">
+              <button class="btn" type="button" data-share-submit hidden>
+                Beküldés a ranglistára
+              </button>
+              <button class="btn" type="button" data-share-login hidden>
+                Belépés vagy regisztráció
+              </button>
+              <button class="btn" type="button" data-share-report hidden>
+                Szerintem ez hiba
+              </button>
+            </div>
+            <p class="share-result" data-share-result role="status" />
+          </div>
+        )
+      }
       <button class="btn btn-primary" type="button" data-restart>Újra (Enter)</button>
+      {
+        ONLINE && (
+          <p class="online-links" data-online-links hidden>
+            <a href="/ranglista">Ranglista</a> · <a href="/fiok">Fiókom</a>
+          </p>
+        )
+      }
     </div>
+
+    {
+      ONLINE && (
+        <dialog class="auth-dialog" data-auth-dialog aria-label="Belépés vagy regisztráció">
+          <button class="close" type="button" data-close aria-label="Bezárás">
+            ×
+          </button>
+          <AuthForms />
+        </dialog>
+      )
+    }
   </div>
 </BaseLayout>
 
@@ -197,6 +236,64 @@ import BaseLayout from '../layouts/BaseLayout.astro';
   }
   .final {
     font-size: 1.3rem;
+  }
+
+  /* ---------- Megosztás (ranglista) ---------- */
+  .share {
+    max-width: 30rem;
+    margin: 0.5rem 0 1rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid rgba(243, 234, 208, 0.25);
+    border-radius: var(--radius);
+  }
+  .share[hidden],
+  .online-links[hidden] {
+    display: none;
+  }
+  .share p {
+    margin: 0 0 0.6rem;
+  }
+  .share-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+  }
+  .share-result:empty {
+    display: none;
+  }
+  .share-result {
+    margin: 0.75rem 0 0 !important;
+  }
+  .online-links {
+    margin: 1rem 0 0;
+  }
+  .online-links a {
+    color: #f3ead0;
+    text-decoration: underline;
+  }
+
+  .auth-dialog {
+    width: min(26rem, calc(100vw - 2rem));
+    padding: 1.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+    color: var(--text);
+  }
+  .auth-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.6);
+  }
+  .close {
+    position: absolute;
+    top: 0.5rem;
+    right: 0.75rem;
+    border: none;
+    background: none;
+    color: var(--text-muted);
+    font-size: 1.6rem;
+    line-height: 1;
+    cursor: pointer;
   }
 </style>
 

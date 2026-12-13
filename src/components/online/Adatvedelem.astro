@@ -1,0 +1,190 @@
+---
+// Adatkezelési tájékoztató (GDPR 13. cikk). Pontosan azt írja le, amit a kód csinál:
+// ha a kódban változik valami (új adat, más megőrzési idő), ezt is át kell írni.
+import { LINKS, SITE } from '../../consts';
+
+const UPDATED = '2026. december 13.';
+const contact = LINKS.email.replace(/^mailto:/, '');
+---
+
+<article class="container page">
+  <p class="label">Falling to Hell</p>
+  <h1>Adatkezelési tájékoztató</h1>
+  <p class="muted">Utoljára módosítva: {UPDATED}</p>
+
+  <p>
+    Ez a tájékoztató a <strong>Falling to Hell</strong> játék ranglistájához tartozó fiókokra vonatkozik. Röviden:
+    csak annyi adatot kezelek, amennyi a ranglistához kell. Az e-mail címedet titkosítva tárolom, a jelszavadat
+    pedig csak visszafejthetetlen formában. Bármikor letöltheted vagy törölheted az összes adatodat.
+  </p>
+
+  <h2>Ki kezeli az adataidat?</h2>
+  <p>
+    Az adatkezelő {SITE.name}, magánszemély, az oldal készítője. Elérhetőség:
+    <a href={LINKS.email}>{contact}</a>.
+  </p>
+
+  <h2>Milyen adatot, miért és meddig?</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th scope="col">Adat</th><th scope="col">Mire kell</th><th scope="col">Meddig</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>E-mail cím (titkosítva, AES-256-GCM)</td>
+          <td>belépés, regisztráció és új jelszó kódja, értesítés jelszóváltozásról és fióktörlésről</td>
+          <td>a fiók törléséig</td>
+        </tr>
+        <tr>
+          <td>Jelszó (csak Argon2id hash, nem visszafejthető)</td>
+          <td>belépés</td>
+          <td>a fiók törléséig</td>
+        </tr>
+        <tr>
+          <td>Becenév</td>
+          <td>megjelenik a nyilvános ranglistán</td>
+          <td>a fiók törléséig</td>
+        </tr>
+        <tr>
+          <td>Beküldött futások: pont, hossz, a bemenetek felvétele, gyanújelek</td>
+          <td>a szerver ezekből ellenőrzi, hogy a pont valódi-e (csalás elleni védelem)</td>
+          <td>
+            a pont a fiók törléséig; felvételt csak a legjobb futásodról tartok meg, az elutasított futásokét 30
+            napig (ha jelzed, hogy szerinted tévedés volt, ebből tudom megnézni)
+          </td>
+        </tr>
+        <tr>
+          <td>Munkamenet (egy véletlen azonosító a sütiben; nálam csak a hashe)</td>
+          <td>hogy bejelentkezve maradj</td>
+          <td>30 nap, vagy kijelentkezésig</td>
+        </tr>
+        <tr>
+          <td>Ellenőrző kódok (hashelve)</td>
+          <td>regisztráció és új jelszó</td>
+          <td>10, illetve 15 perc</td>
+        </tr>
+        <tr>
+          <td>Sikertelen belépések száma (az e-mail cím helyett egy abból képzett kulcshoz)</td>
+          <td>jelszópróbálgatás elleni védelem</td>
+          <td>24 óra</td>
+        </tr>
+        <tr>
+          <td>Fiók nélkül beküldött futás</td>
+          <td>a beküldés ellenőrzése (nem kerül ranglistára, és nem tartozik hozzá személyes adat)</td>
+          <td>2 nap</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    <strong>IP-címet nem tárolok.</strong> A kérésszám-korlátozás (pl. legfeljebb 20 belépési kísérlet percenként)
+    az IP-címet csak a Cloudflare memóriájában, kb. egy percig számolja. Az adatbázis biztonsági mentései (Cloudflare
+    D1 Time Travel) 30 napig tartalmazhatják a már törölt adatokat is, utána onnan is eltűnnek.
+  </p>
+
+  <h2>Jogalap</h2>
+  <ul>
+    <li>
+      A fiókhoz és a ranglistához tartozó adatok: a szolgáltatás nyújtása, amit a regisztrációval kérsz
+      (GDPR 6. cikk (1) b) pont).
+    </li>
+    <li>
+      A csalás és a visszaélés elleni védelem (felvételek, gyanújelek, kérésszám-korlátozás, robotellenőrzés):
+      jogos érdek, hogy a ranglista hiteles és az oldal biztonságos legyen (GDPR 6. cikk (1) f) pont).
+    </li>
+  </ul>
+
+  <h2>Kik férnek hozzá? (adatfeldolgozók)</h2>
+  <ul>
+    <li>
+      <strong>Cloudflare, Inc.</strong>: tárhely, adatbázis, levélküldés és a robotellenőrzés (Turnstile). A
+      Cloudflare az EU–USA adatvédelmi keretrendszer (Data Privacy Framework) tagja.
+      <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">A Cloudflare adatvédelmi szabályzata</a>.
+    </li>
+    <li>
+      Új jelszónál ellenőrzöm, hogy nem szerepel-e ismert, kiszivárgott jelszavak listáján
+      (<a href="https://haveibeenpwned.com/Passwords" target="_blank" rel="noopener">Have I Been Pwned</a>). Ehhez
+      a jelszó hashének csak az első 5 karaktere megy el: ebből a jelszó nem állítható vissza, és nem köthető hozzád.
+    </li>
+  </ul>
+  <p>Az adataidat nem adom el, nem használom reklámra, és másnak nem adom át.</p>
+
+  <h2>Sütik és helyi tárolás</h2>
+  <p>
+    Egyetlen sütit használok, a munkamenetét (<code>__Host-session</code>), és csak bejelentkezés után. Ez a
+    működéshez szükséges, ezért nem kell hozzá külön hozzájárulás. A böngésződ helyi tárhelyén (localStorage) a
+    téma (világos/sötét) és a saját rekordod van, ezek nem kerülnek el hozzám.
+  </p>
+
+  <h2>A jogaid</h2>
+  <ul>
+    <li><strong>Hozzáférés és hordozhatóság:</strong> a <a href="/fiok">fiókoldalon</a> letöltheted minden adatodat (JSON).</li>
+    <li><strong>Helyesbítés:</strong> a beceneved a fiókoldalon módosíthatod; az e-mail cím módosításához írj nekem.</li>
+    <li><strong>Törlés:</strong> a fiókoldalon azonnal törölheted a fiókodat, minden adatával együtt.</li>
+    <li><strong>Tiltakozás, korlátozás:</strong> írj a fenti címre, 30 napon belül válaszolok.</li>
+    <li>
+      <strong>Panasz:</strong> a Nemzeti Adatvédelmi és Információszabadság Hatóságnál (NAIH,
+      <a href="https://naih.hu" target="_blank" rel="noopener">naih.hu</a>), vagy bíróság előtt.
+    </li>
+  </ul>
+
+  <h2>Életkor</h2>
+  <p>Regisztrálni 16 éves kortól lehet. Fiók nélkül bárki játszhat.</p>
+
+  <h2>Biztonság és adatvédelmi incidens</h2>
+  <p>
+    Az e-mail címet titkosítva, a jelszót Argon2id-vel, a munkamenet-azonosítót és a kódokat hashelve tárolom, a
+    kapcsolat mindig titkosított (HTTPS). Ha mégis adatvédelmi incidens történne, 72 órán belül bejelentem a NAIH-nak,
+    és ha kockázatot jelent rád nézve, téged is értesítelek.
+  </p>
+</article>
+
+<style>
+  .page {
+    padding-block: 2rem 4rem;
+    max-width: 46rem;
+  }
+  .label {
+    margin: 0;
+    font-family: var(--font-mono);
+    color: var(--accent);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-size: 0.85rem;
+  }
+  h1 {
+    margin: 0.25rem 0 0.25rem;
+    font-family: var(--font-display);
+    font-size: clamp(2rem, 5vw, 2.8rem);
+  }
+  h2 {
+    margin-top: 2.25rem;
+    font-size: 1.3rem;
+  }
+  .muted {
+    color: var(--text-muted);
+    margin-top: 0;
+  }
+  .table-wrap {
+    overflow-x: auto;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.95rem;
+  }
+  th,
+  td {
+    padding: 0.55rem 0.5rem;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    white-space: nowrap;
+  }
+  li {
+    margin-bottom: 0.4rem;
+  }
+</style>

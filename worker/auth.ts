@@ -24,6 +24,7 @@ import {
 import { type Mail, reserveEmail, sendMail } from './email';
 import { isPwnedPassword } from './hibp';
 import { CLEAR_COOKIE, createSession, getSession, HttpError, json, readJson, type Session } from './http';
+import { invalidateLeaderboard, rankOf } from './leaderboard';
 import { clientIp, rateLimit } from './limits';
 import { burnPasswordCheck, hashPassword, needsRehash, verifyPassword } from './password';
 import { requireTurnstile } from './turnstile';
@@ -350,6 +351,7 @@ export async function me(request: Request, env: Env): Promise<Response> {
     email: await decryptEmail(env.EMAIL_KEY, new Uint8Array(user.email_enc)),
     createdAt: user.created_at,
     nicknameChangedAt: user.nickname_changed_at,
+    best: await rankOf(env, user.id), // { score, rank } vagy null, ha még nincs elfogadott futása
   });
 }
 
@@ -369,6 +371,7 @@ export async function changeNickname(request: Request, env: Env): Promise<Respon
     if (isUniqueError(e, 'nickname_key')) throw new HttpError(409, 'nickname_taken');
     throw e;
   }
+  await invalidateLeaderboard(request); // a ranglistán az új név látszódjon
   return json({ ok: true, nickname: nick.display });
 }
 
@@ -407,12 +410,14 @@ export async function deleteAccount(request: Request, env: Env, ctx: ExecutionCo
   const email = await decryptEmail(env.EMAIL_KEY, new Uint8Array(user.email_enc));
   const idx = await emailIndex(env.EMAIL_INDEX_KEY, email);
   await env.DB.batch([
+    env.DB.prepare('DELETE FROM best_scores WHERE user_id = ?').bind(user.id),
     env.DB.prepare('DELETE FROM runs WHERE user_id = ?').bind(user.id),
     env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
     env.DB.prepare('DELETE FROM codes WHERE email_idx = ?').bind(idx),
     env.DB.prepare('DELETE FROM login_failures WHERE email_idx = ?').bind(idx),
     env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
   ]);
+  await invalidateLeaderboard(request);
   await queueMail(env, ctx, email, { kind: 'account-deleted' });
   return json({ ok: true }, 200, { 'Set-Cookie': CLEAR_COOKIE });
 }
@@ -422,10 +427,10 @@ export async function exportData(request: Request, env: Env): Promise<Response> 
   const session = await requireSession(request, env);
   const user = await loadUser(env, session);
   const runs = await env.DB.prepare(
-    'SELECT id, seed, status, score, ticks, reject_reason, created_at, replay FROM runs WHERE user_id = ? ORDER BY id',
+    'SELECT id, seed, status, score, ticks, reject_reason, flags, reported_at, created_at, replay FROM runs WHERE user_id = ? ORDER BY id',
   )
     .bind(user.id)
-    .all<{ id: number; seed: number; status: string; score: number | null; ticks: number | null; reject_reason: string | null; created_at: number; replay: ArrayBuffer | null }>();
+    .all<{ id: number; seed: number; status: string; score: number | null; ticks: number | null; reject_reason: string | null; flags: string | null; reported_at: number | null; created_at: number; replay: ArrayBuffer | null }>();
   const sessions = await env.DB.prepare('SELECT created_at, expires_at FROM sessions WHERE user_id = ? ORDER BY created_at')
     .bind(user.id)
     .all<{ created_at: number; expires_at: number }>();
@@ -440,6 +445,7 @@ export async function exportData(request: Request, env: Env): Promise<Response> 
       nicknameChangedAt: iso(user.nickname_changed_at),
       // A jelszó-hasht szándékosan nem adjuk ki: nem személyes adat, csak egy támadónak lenne hasznos
     },
+    leaderboard: await rankOf(env, user.id),
     sessions: sessions.results.map((s) => ({ createdAt: iso(s.created_at), expiresAt: iso(s.expires_at) })),
     runs: runs.results.map((r) => ({
       id: r.id,
@@ -448,6 +454,8 @@ export async function exportData(request: Request, env: Env): Promise<Response> 
       score: r.score,
       ticks: r.ticks,
       rejectReason: r.reject_reason,
+      flags: r.flags ? r.flags.split(',') : [],
+      reportedAt: iso(r.reported_at),
       submittedAt: iso(r.created_at),
       replayBase64Url: r.replay ? toBase64Url(new Uint8Array(r.replay)) : null,
     })),
