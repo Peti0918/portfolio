@@ -19,6 +19,15 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Levélküldés (Cloudflare Email Service). Helyben (`wrangler dev`) nem küld valódi levelet:
+  // a konzolra írja és fájlba menti. Élesben a feladó domainjét előbb be kell kapcsolni:
+  // `npx wrangler email sending enable horvathpeter.dev` (SPF + DKIM rekordokat ad hozzá).
+  "send_email": [{ "name": "EMAIL" }],
+  "vars": {
+    "MAIL_FROM": "noreply@horvathpeter.dev",
+    // A napi levélkeret (a csomag havi 3000 levelet tartalmaz, ez ~100/nap)
+    "EMAIL_DAILY_LIMIT": "90"
+  },
   // Naplók a dashboardon (itt látszik majd kérésenként a CPU-idő is)
   "observability": {
     "enabled": true

@@ -2,5 +2,5 @@
   "extends": "astro/tsconfigs/strict",
   "include": [".astro/types.d.ts", "**/*"],
   // A Worker saját típusokkal fut (worker/tsconfig.json): ne keveredjen a böngésző típusaival
-  "exclude": ["dist", "worker", "worker-configuration.d.ts"]
+  "exclude": ["dist", "worker", "worker-configuration.d.ts", "tests"]
 }

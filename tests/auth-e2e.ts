@@ -1,0 +1,228 @@
+// Végponttól végpontig tartó teszt a helyi Worker ellen (unstable_dev, :8788).
+// A kódokat a Worker naplójából olvassa ([dev] sorok, csak API_DEV=1 esetén).
+// Futtatás: npm run test:auth   (előtte egyszer: npm run db:migrate:local)
+import { readFileSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+import { botRun } from '../src/game/selftest';
+import { encodeRecording } from '../src/game/replay';
+
+const BASE = process.env.API_BASE ?? 'http://127.0.0.1:8787';
+const LOG = process.argv[2] ?? '.wrangler/e2e.log';
+const PORTFOLIO = process.cwd();
+let pass = 0, fail = 0;
+function check(name: string, cond: boolean, extra: unknown = '') {
+  if (cond) pass++; else fail++;
+  console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}`, cond ? '' : extra);
+}
+
+class Client {
+  cookie = '';
+  async req(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
+    const h: Record<string, string> = { ...headers };
+    if (body !== undefined && !(body instanceof Uint8Array)) h['Content-Type'] ??= 'application/json';
+    if (this.cookie) h['Cookie'] = this.cookie;
+    const res = await fetch(BASE + path, {
+      method,
+      headers: h,
+      body: body === undefined ? undefined : body instanceof Uint8Array ? body : typeof body === 'string' ? body : JSON.stringify(body),
+    });
+    const setCookie = res.headers.get('set-cookie');
+    if (setCookie) {
+      const v = setCookie.split(';')[0];
+      this.cookie = v.endsWith('=') ? '' : v;
+    }
+    const text = await res.text();
+    let data: any = text;
+    try { data = JSON.parse(text); } catch {}
+    return { status: res.status, data, setCookie, headers: res.headers };
+  }
+  post(path: string, body: unknown = {}, headers?: Record<string, string>) { return this.req('POST', path, body, headers); }
+  get(path: string) { return this.req('GET', path); }
+}
+
+function codesFor(email: string): string[] {
+  const log = readFileSync(LOG, 'utf8');
+  const re = new RegExp(`\\[dev\\] (\\S+) → ${email.replace(/[.+]/g, '\\$&')}: (\\d{6})`, 'g');
+  return [...log.matchAll(re)].map((m) => m[2]);
+}
+const lastCode = async (email: string) => {
+  await new Promise((r) => setTimeout(r, 300)); // a levél a válasz után megy ki (waitUntil)
+  return codesFor(email).at(-1)!;
+};
+function sql(q: string): any[] {
+  const out = execSync(`npx wrangler d1 execute fth --local --json --command "${q}"`, { cwd: PORTFOLIO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  return JSON.parse(out)[0].results;
+}
+
+const tag = Date.now().toString(36);
+const alice = `alice.${tag}@example.com`;
+const bob = `bob.${tag}@example.com`;
+const carol = `carol.${tag}@example.com`;
+const PW = 'helyes ló elem tűzőgép';
+
+async function register(c: Client, email: string, nickname: string) {
+  await c.post('/api/auth/register/start', { email });
+  const code = await lastCode(email);
+  const v = await c.post('/api/auth/register/verify', { email, code });
+  return c.post('/api/auth/register/finish', { ticket: v.data.ticket, password: PW, nickname, age16: true, privacy: true });
+}
+
+// --- védelem a bemeneteknél -------------------------------------------------------------------
+const a = new Client();
+check('rossz e-mail → 400', (await a.post('/api/auth/register/start', { email: 'nem-email' })).status === 400);
+check('nem JSON → 415', (await a.post('/api/auth/register/start', 'email=x', { 'Content-Type': 'application/x-www-form-urlencoded' })).status === 415);
+check('idegen Origin → 403', (await a.post('/api/auth/register/start', { email: alice }, { Origin: 'https://gonosz.example' })).status === 403);
+check('hibás JSON → 400', (await a.post('/api/auth/register/start', '{nem json')).status === 400);
+
+// --- regisztráció -------------------------------------------------------------------------------
+const s1 = await a.post('/api/auth/register/start', { email: '  Alice.' + tag + '@Example.COM ' });
+check('register/start → 200 ok', s1.status === 200 && s1.data.ok === true, s1);
+const code1 = await lastCode(alice);
+check('kód érkezett (normalizált címre)', /^\d{6}$/.test(code1 ?? ''));
+await a.post('/api/auth/register/start', { email: alice });
+await new Promise((r) => setTimeout(r, 300));
+check('percen belül nincs új kód', codesFor(alice).length === 1, codesFor(alice));
+
+const wrong = code1 === '000000' ? '111111' : '000000';
+const v0 = await a.post('/api/auth/register/verify', { email: alice, code: wrong });
+check('rossz kód → invalid_code', v0.status === 400 && v0.data.error === 'invalid_code', v0);
+const v1 = await a.post('/api/auth/register/verify', { email: alice, code: code1 });
+check('jó kód → jegy', v1.status === 200 && typeof v1.data.ticket === 'string', v1);
+const v2 = await a.post('/api/auth/register/verify', { email: alice, code: code1 });
+check('ugyanaz a kód másodszor nem jó', v2.status === 400, v2);
+
+const fin = (over: object) => a.post('/api/auth/register/finish', { ticket: v1.data.ticket, password: PW, nickname: `Alíz_${tag}`.slice(0, 16), age16: true, privacy: true, ...over });
+check('pipák nélkül → consent_required', (await fin({ age16: false })).data.error === 'consent_required');
+check('rövid jelszó → bad_password', (await fin({ password: 'rövid' })).data.error === 'bad_password');
+check('cirill betűs becenév → bad_nickname', (await fin({ nickname: 'аdmin' })).data.error === 'bad_nickname');
+check('foglalt név → bad_nickname', (await fin({ nickname: 'Admin' })).data.error === 'bad_nickname');
+check('hamis jegy → bad_ticket', (await fin({ ticket: 'x'.repeat(43) })).data.error === 'bad_ticket');
+const f1 = await fin({});
+check('finish → 200 + süti', f1.status === 200 && !!a.cookie, f1);
+check('süti: __Host-, HttpOnly, Secure, SameSite=Lax, Path=/', /^__Host-session=[\w-]{43}; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=2592000$/.test(f1.setCookie ?? ''), f1.setCookie);
+const aliceNick = f1.data.nickname;
+check('a jegy nem használható újra', (await fin({ nickname: 'masik_' + tag.slice(0, 6) })).data.error === 'bad_ticket');
+
+const m1 = await a.get('/api/me');
+check('/api/me: cím visszafejtve', m1.status === 200 && m1.data.email === alice && m1.data.nickname === aliceNick, m1);
+check('/api/me süti nélkül → 401', (await new Client().get('/api/me')).status === 401);
+
+// Az adatbázisban nincs olvasható cím, jelszó vagy token
+const dbUser = sql(`SELECT hex(email_enc) AS e, hex(email_idx) AS i, pw_hash FROM users WHERE nickname = '${aliceNick}'`)[0];
+check('DB: a cím titkosítva', !!dbUser && !Buffer.from(dbUser.e, 'hex').toString('latin1').includes('example'), dbUser);
+check('DB: Argon2id hash a pepperezett jelszóból', dbUser.pw_hash.startsWith('$argon2id$v=19$m=19456,t=2,p=1$'), dbUser.pw_hash);
+
+// --- enumeration ---------------------------------------------------------------------------------
+const e1 = await new Client().post('/api/auth/register/start', { email: alice }); // már van fiók
+await new Promise((r) => setTimeout(r, 61_000 - 0)); // várunk a percenkénti korlát miatt (új levél jöhessen)
+const e2 = await new Client().post('/api/auth/register/start', { email: alice });
+const e3 = await new Client().post('/api/auth/register/start', { email: carol });
+check('létező és új címre ugyanaz a válasz', JSON.stringify(e2.data) === JSON.stringify(e3.data) && e2.status === e3.status, [e1, e2, e3]);
+check('létező címre nem megy kód', codesFor(alice).length === 1);
+const ve = await new Client().post('/api/auth/register/verify', { email: alice, code: '123456' });
+check('létező címnél a verify is invalid_code', ve.data.error === 'invalid_code');
+
+async function timeLogin(email: string) {
+  const c = new Client();
+  const t: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const t0 = performance.now();
+    await c.post('/api/auth/login', { email, password: 'rossz jelszó 12345' });
+    t.push(performance.now() - t0);
+  }
+  t.sort((x, y) => x - y);
+  return t[2];
+}
+const tExist = await timeLogin(alice);
+const tNone = await timeLogin(`senki.${tag}@example.com`);
+console.log(`     belépési idő (medián): létező ${tExist.toFixed(1)} ms, nem létező ${tNone.toFixed(1)} ms`);
+check('belépési idő hasonló (±30%)', Math.abs(tExist - tNone) / Math.max(tExist, tNone) < 0.3);
+
+// --- belépés -----------------------------------------------------------------------------------
+const b2 = new Client(); // Alice második eszköze
+const l0 = await b2.post('/api/auth/login', { email: alice, password: 'rossz jelszó 12345' });
+check('rossz jelszó → 401 invalid_credentials', l0.status === 401 && l0.data.error === 'invalid_credentials');
+const l1 = await b2.post('/api/auth/login', { email: alice.toUpperCase(), password: PW });
+check('belépés (nagybetűs címmel is) → süti', l1.status === 200 && !!b2.cookie, l1);
+
+// --- futás beküldése bejelentkezve -----------------------------------------------------------
+const st = await a.post('/api/run/start');
+const rec = botRun(st.data.seed, 3600);
+const sub = await a.req('POST', '/api/run/submit', encodeRecording(rec), { 'X-Run-Token': st.data.token, 'Content-Type': 'application/octet-stream' });
+check('beküldés bejelentkezve → elfogadva (teljes ellenőrzés)', sub.status === 200 && sub.data.ok === true, sub);
+console.log(`     teljes ellenőrzés: ${sub.data.segments} szelet, ${sub.data.score} pont`);
+
+// --- becenév --------------------------------------------------------------------------------
+const bobC = new Client();
+const rb = await register(bobC, bob, `Bob_${tag}`.slice(0, 16));
+check('Bob regisztrál', rb.status === 200, rb);
+const n0 = await bobC.post('/api/me/nickname', { nickname: aliceNick.toUpperCase() });
+check('foglalt becenév (kis/nagybetű nem számít) → 409', n0.status === 409 && n0.data.error === 'nickname_taken', n0);
+const n1 = await bobC.post('/api/me/nickname', { nickname: `Bobó_${tag}`.slice(0, 16) });
+check('becenév módosítása → 200', n1.status === 200, n1);
+const n2 = await bobC.post('/api/me/nickname', { nickname: `Bobi_${tag}`.slice(0, 16) });
+check('naponta egyszer → 429', n2.status === 429 && n2.data.error === 'nickname_too_soon', n2);
+
+// --- jelszómódosítás --------------------------------------------------------------------------
+check('rossz régi jelszó → 403', (await a.post('/api/me/password', { oldPassword: 'nem ez a jelszó', newPassword: PW + '2' })).status === 403);
+const pw1 = await a.post('/api/me/password', { oldPassword: PW, newPassword: PW + '2' });
+check('jelszómódosítás → 200', pw1.status === 200, pw1);
+check('ez a munkamenet megmarad', (await a.get('/api/me')).status === 200);
+check('a másik eszköz kijelentkezett', (await b2.get('/api/me')).status === 401);
+check('régi jelszóval nem lehet belépni', (await new Client().post('/api/auth/login', { email: alice, password: PW })).status === 401);
+
+// --- elfelejtett jelszó ------------------------------------------------------------------------
+const r0 = await new Client().post('/api/auth/reset/start', { email: `senki.${tag}@example.com` });
+const r1 = await new Client().post('/api/auth/reset/start', { email: alice });
+check('reset/start: ugyanaz a válasz', JSON.stringify(r0.data) === JSON.stringify(r1.data) && r0.status === 200, [r0, r1]);
+check('nem létező címre nem megy levél', codesFor(`senki.${tag}@example.com`).length === 0);
+const rcode = await lastCode(alice);
+const rf = new Client();
+const r2 = await rf.post('/api/auth/reset/finish', { email: alice, code: rcode, password: PW + '3' });
+check('reset/finish → 200 + új süti', r2.status === 200 && !!rf.cookie, r2);
+check('reset után minden régi munkamenet kilép', (await a.get('/api/me')).status === 401);
+check('a reset kód nem használható újra', (await new Client().post('/api/auth/reset/finish', { email: alice, code: rcode, password: PW + '4' })).status === 400);
+a.cookie = rf.cookie;
+
+// --- próbálkozási korlát --------------------------------------------------------------------
+const cc = new Client();
+await cc.post('/api/auth/register/start', { email: carol }); // e3 már kért egyet, ez a percen belül nem küld újat
+const ccode = await lastCode(carol);
+const bad = ccode === '999999' ? '999998' : '999999';
+const tries = await Promise.all(Array.from({ length: 8 }, () => cc.post('/api/auth/register/verify', { email: carol, code: bad })));
+check('8 párhuzamos rossz kód: mind elutasítva', tries.every((t) => t.status === 400));
+const after = await cc.post('/api/auth/register/verify', { email: carol, code: ccode });
+check('5 próbálkozás után a jó kód sem jó', after.status === 400, after);
+
+// --- kilépés, lejárat -------------------------------------------------------------------------
+const lo = new Client();
+await lo.post('/api/auth/login', { email: alice, password: PW + '3' });
+const loCookie = lo.cookie;
+await lo.post('/api/auth/logout');
+lo.cookie = loCookie;
+check('kilépés után a süti érvénytelen', (await lo.get('/api/me')).status === 401);
+
+const ex = new Client();
+await ex.post('/api/auth/login', { email: bob, password: PW });
+sql(`UPDATE sessions SET expires_at = 0 WHERE expires_at = (SELECT MAX(expires_at) FROM sessions)`);
+check('lejárt munkamenet → 401', (await ex.get('/api/me')).status === 401);
+
+// --- adatletöltés, törlés ----------------------------------------------------------------------
+const exp = await a.get('/api/me/export');
+check('export: cím, futás, felvétel', exp.status === 200 && exp.data.account.email === alice && exp.data.runs.length === 1 && !!exp.data.runs[0].replayBase64Url, exp.status);
+check('export: letöltésként', (exp.headers.get('content-disposition') ?? '').startsWith('attachment'));
+check('export: nincs benne jelszó-hash', !JSON.stringify(exp.data).includes('argon2'));
+
+const uid = sql(`SELECT id FROM users WHERE nickname = '${aliceNick}'`)[0].id;
+check('törlés rossz jelszóval → 403', (await a.post('/api/me/delete', { password: PW })).status === 403);
+const del = await a.post('/api/me/delete', { password: PW + '3' });
+check('fióktörlés → 200', del.status === 200, del);
+const left = sql(
+  `SELECT (SELECT COUNT(*) FROM users WHERE id = ${uid}) AS u, (SELECT COUNT(*) FROM sessions WHERE user_id = ${uid}) AS s, (SELECT COUNT(*) FROM runs WHERE user_id = ${uid}) AS r`,
+)[0];
+check('törlés után nem marad adat (users, sessions, runs)', left.u === 0 && left.s === 0 && left.r === 0, left);
+check('törlés után a süti érvénytelen', (await a.get('/api/me')).status === 401);
+check('a törölt fiókkal nem lehet belépni', (await new Client().post('/api/auth/login', { email: alice, password: PW + '3' })).status === 401);
+
+console.log(`\n${pass} sikeres, ${fail} hibás`);
+process.exit(fail ? 1 : 0);

@@ -5,15 +5,19 @@
 // Helyben a .dev.vars kapcsolja be.
 
 import { verifyBytes } from '../src/game/verify';
+import * as auth from './auth';
+import { getSession, HttpError, json, originAllowed } from './http';
 import { issueToken, readToken } from './token';
 
 const TOKEN_TTL = 24 * 60 * 60 * 1000; // a token 24 óráig érvényes (a halál után még lehessen regisztrálni)
 const MAX_BYTES = 1_000_000; // a felvétel legnagyobb mérete (~1,5 óra játék)
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
     if (env.API_ENABLED !== '1') return json({ error: 'not_found' }, 404);
+    // CSRF ellen: módosító kérés csak a saját oldalunkról jöhet (lásd http.ts)
+    if (request.method !== 'GET' && !originAllowed(request, env)) return json({ error: 'bad_origin' }, 403);
 
     try {
       const route = `${request.method} ${url.pathname}`;
@@ -24,12 +28,40 @@ export default {
           return await startRun(env);
         case 'POST /api/run/submit':
           return await submitRun(request, env);
+
+        case 'POST /api/auth/register/start':
+          return await auth.registerStart(request, env, ctx);
+        case 'POST /api/auth/register/verify':
+          return await auth.registerVerify(request, env);
+        case 'POST /api/auth/register/finish':
+          return await auth.registerFinish(request, env);
+        case 'POST /api/auth/login':
+          return await auth.login(request, env);
+        case 'POST /api/auth/logout':
+          return await auth.logout(request, env);
+        case 'POST /api/auth/reset/start':
+          return await auth.resetStart(request, env, ctx);
+        case 'POST /api/auth/reset/finish':
+          return await auth.resetFinish(request, env, ctx);
+
+        case 'GET /api/me':
+          return await auth.me(request, env);
+        case 'POST /api/me/nickname':
+          return await auth.changeNickname(request, env);
+        case 'POST /api/me/password':
+          return await auth.changePassword(request, env, ctx);
+        case 'POST /api/me/delete':
+          return await auth.deleteAccount(request, env, ctx);
+        case 'GET /api/me/export':
+          return await auth.exportData(request, env);
+
         case 'POST /api/dev/verify':
           if (env.API_DEV === '1') return await devVerify(request);
           break;
       }
       return json({ error: 'not_found' }, 404);
     } catch (e) {
+      if (e instanceof HttpError) return json({ error: e.code }, e.status);
       console.error('Váratlan hiba', e); // a naplóba kerül, a kliens nem látja a részleteket
       return json({ error: 'internal' }, 500);
     }
@@ -60,17 +92,21 @@ async function submitRun(request: Request, env: Env): Promise<Response> {
   const bytes = new Uint8Array(await request.arrayBuffer());
   if (bytes.length === 0 || bytes.length > MAX_BYTES) return json({ error: 'bad_size' }, 413);
 
+  // Ha be van jelentkezve, a futás a fiókjához kerül (névtelenül is beküldhető, de akkor nem kerül ranglistára)
+  const session = await getSession(request, env);
+
   // A token elhasználása: ha a nonce már szerepel, ezt a futást már beküldték
   const inserted = await env.DB.prepare(
-    `INSERT INTO runs (nonce, seed, status, issued_at, created_at) VALUES (?, ?, 'pending', ?, ?)
+    `INSERT INTO runs (nonce, user_id, seed, status, issued_at, created_at) VALUES (?, ?, ?, 'pending', ?, ?)
      ON CONFLICT (nonce) DO NOTHING`,
   )
-    .bind(claims.nonce, claims.seed, claims.issuedAt, now)
+    .bind(claims.nonce, session?.userId ?? null, claims.seed, claims.issuedAt, now)
     .run();
   if (inserted.meta.changes === 0) return json({ error: 'already_submitted' }, 409);
 
   const t0 = performance.now();
-  const verdict = verifyBytes(bytes, { expectedSeed: claims.seed });
+  // Teljes ellenőrzés: minden szeletet újraszámolunk (Workers Paid: 30 s CPU/kérés, egy 3 perces futás ~7 ms)
+  const verdict = verifyBytes(bytes, { expectedSeed: claims.seed, full: true });
   const serverMs = performance.now() - t0;
 
   await env.DB.prepare(
@@ -103,15 +139,4 @@ async function devVerify(request: Request): Promise<Response> {
   const t0 = performance.now();
   const verdict = verifyBytes(bytes, { full });
   return json({ ...verdict, serverMs: performance.now() - t0 });
-}
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-    },
-  });
 }
