@@ -113,7 +113,8 @@ const contact = LINKS.email.replace(/^mailto:/, '');
     </table>
   </div>
   <p>
-    Az adatbázis biztonsági mentései (Cloudflare D1 Time Travel) a törölt adatokat
+    Az adatbázis és annak biztonsági mentései az Európai Unió területén tárolódnak (Cloudflare D1, EU-s
+    joghatóság). Az adatbázis biztonsági mentései (Cloudflare D1 Time Travel) a törölt adatokat
     legfeljebb további 30 napig tartalmazhatják, ezt követően azok onnan is véglegesen törlődnek.
   </p>
   <p>
@@ -170,7 +171,8 @@ const contact = LINKS.email.replace(/^mailto:/, '');
   </p>
   <p>
     A böngésző helyi tárhelyén (localStorage) a megjelenítési téma, a némítás beállítása, a saját rekord és az utolsó
-    játék felvétele tárolódik. Ezek az adatok kizárólag az érintett eszközén maradnak, az Adatkezelőhöz nem kerülnek
+    játék felvétele tárolódik. Ha az érintett bejelentkezés nélkül fejez be egy játékot, a beküldésre váró futás a
+    böngészőlap munkamenet-tárhelyére (sessionStorage) kerül, amely a lap bezárásakor törlődik. Ezek az adatok kizárólag az érintett eszközén maradnak, az Adatkezelőhöz nem kerülnek
     továbbításra.
   </p>
 

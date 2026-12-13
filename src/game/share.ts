@@ -8,8 +8,9 @@
 //   3. A szerver újraszámolja a futást, és megmondja az eredményt: helyezés, vagy hogy miért utasította el.
 // Ha a szerver nem érhető el (vagy élesben még ki van kapcsolva), a játék ugyanúgy megy, csak panel nincs.
 
-import { api, ApiError, errorText, FLAG_TEXT, getMe } from '../lib/api';
+import { api, errorText, getMe } from '../lib/api';
 import type { AuthDetail } from '../lib/auth-ui';
+import { clearPending, isFinalError, resultText, savePending, submitRecording } from '../lib/run-submit';
 import { encodeRecording, type Recorder } from './replay';
 
 export interface Ticket {
@@ -50,16 +51,6 @@ interface FinishedRun {
   score: number;
 }
 
-interface SubmitResult {
-  ok: boolean;
-  runId: number;
-  score: number;
-  reason?: string;
-  flags: string[];
-  newBest: boolean;
-  best: { score: number; rank: number } | null;
-}
-
 export function setupShare(root: HTMLElement) {
   const panel = root.querySelector<HTMLElement>('[data-share]')!;
   const textEl = panel.querySelector<HTMLElement>('[data-share-text]')!;
@@ -87,38 +78,18 @@ export function setupShare(root: HTMLElement) {
     submitBtn.disabled = true;
     resultEl.textContent = 'A szerver ellenőrzi a futást…';
     try {
-      const res = await fetch('/api/run/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/octet-stream', 'X-Run-Token': current.ticket.token },
-        body: encodeRecording(current.recorder.recording) as BodyInit,
-        credentials: 'same-origin',
-      });
-      const data = (await res.json().catch(() => ({}))) as SubmitResult & { error?: string };
-      if (!res.ok) throw new ApiError(res.status, data.error ?? 'internal', data as unknown as Record<string, unknown>);
+      const data = await submitRecording(current.ticket.token, encodeRecording(current.recorder.recording));
       run = null; // beküldve: még egyszer nem lehet
+      clearPending();
       submitBtn.hidden = true;
       loginBtn.hidden = true;
-      showResult(data);
+      resultEl.textContent = resultText(data);
     } catch (e) {
+      if (isFinalError(e)) clearPending();
       resultEl.textContent = errorText(e);
     } finally {
       submitBtn.disabled = false;
     }
-  }
-
-  function showResult(r: SubmitResult) {
-    if (!r.ok) {
-      resultEl.textContent = `A szerver nem fogadta el a futást: ${r.reason ?? 'ismeretlen ok'}.`;
-      return;
-    }
-    const place = r.best ? `${r.best.rank}. hely a ranglistán` : '';
-    let text = r.newBest
-      ? `Elfogadva, új rekord! ${place} (${r.score} szint).`
-      : `Elfogadva. A rekordod továbbra is ${r.best?.score} szint (${place}).`;
-    if (r.flags.length) {
-      text += ` A futás megjelölést kapott (${r.flags.map((f) => FLAG_TEXT[f] ?? f).join(', ')}), ez a ranglistán is látszik.`;
-    }
-    resultEl.textContent = text;
   }
 
   submitBtn.addEventListener('click', () => void submit());
@@ -139,6 +110,8 @@ export function setupShare(root: HTMLElement) {
       resultEl.textContent = '';
       panel.hidden = false;
       render();
+      // Kijelentkezve: megjegyezzük a lapban, hogy a fiókoldalon belépve/regisztrálva is beküldhető legyen
+      if (!nickname) savePending(finished.ticket.token, encodeRecording(finished.recorder.recording), finished.score);
     },
     hide() {
       run = null;

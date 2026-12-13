@@ -1,6 +1,7 @@
 // A fiókoldal működése (src/components/online/Fiok.astro).
 
 import { api, errorText, getMe, type Me } from './api';
+import { clearPending, isFinalError, peekPending, resultText, submitRecording } from './run-submit';
 
 export function setupAccount(root: HTMLElement) {
   const statusEl = root.querySelector<HTMLElement>('[data-status]')!;
@@ -35,11 +36,27 @@ export function setupAccount(root: HTMLElement) {
     }
   }
 
-  // Belépés vagy regisztráció után (AuthForms) a fiókadatok jelennek meg
+  /** Ha a játékból kijelentkezve jött át, és vár egy futás, most beküldjük (lásd run-submit.ts). */
+  async function submitPending() {
+    const p = peekPending();
+    if (!p) return;
+    say(`A legutóbbi futásodat (${p.score} szint) beküldjük a ranglistára…`, true);
+    try {
+      const r = await submitRecording(p.token, p.bytes);
+      clearPending();
+      say(`A legutóbbi futásod (${p.score} szint): ${resultText(r)}`, r.ok);
+    } catch (e) {
+      if (isFinalError(e)) clearPending();
+      say(`A legutóbbi futásodat nem sikerült beküldeni: ${errorText(e)}`);
+    }
+  }
+
+  // Belépés vagy regisztráció után (AuthForms) a fiókadatok jelennek meg, és a várakozó futás beküldődik
   guest.addEventListener('fth:auth', () => {
-    setTimeout(() => {
+    setTimeout(async () => {
       say('');
-      void refresh();
+      await submitPending();
+      void refresh(); // a "Legjobb eredmény" már az új futással jelenjen meg
     }, 600);
   });
 

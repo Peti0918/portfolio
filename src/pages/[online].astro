@@ -9,8 +9,9 @@ import Adatvedelem from '../components/online/Adatvedelem.astro';
 import { ONLINE, TURNSTILE_SITE_KEY } from '../lib/features';
 
 export function getStaticPaths() {
-  // Éles buildben ne mehessen ki az online rész valódi Turnstile-kulcs nélkül (üres vagy a tesztkulcs)
-  if (ONLINE && import.meta.env.MODE === 'production' && (!TURNSTILE_SITE_KEY || TURNSTILE_SITE_KEY.startsWith('1x0000'))) {
+  // Éles buildben ne mehessen ki az online rész valódi Turnstile-kulcs nélkül. A valódi site key
+  // "0x4"-gyel kezdődik; így az üres érték, a tesztkulcs (1x…) és egy bent felejtett minta is elbukik.
+  if (ONLINE && import.meta.env.MODE === 'production' && !/^0x4[A-Za-z0-9_-]{10,}$/.test(TURNSTILE_SITE_KEY)) {
     throw new Error('PUBLIC_ONLINE=1, de nincs valódi PUBLIC_TURNSTILE_SITE_KEY a .env.production-ben');
   }
   return ONLINE ? [{ params: { online: 'ranglista' } }, { params: { online: 'fiok' } }, { params: { online: 'adatvedelem' } }] : [];

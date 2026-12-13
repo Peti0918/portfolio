@@ -41,8 +41,9 @@ Személyes portfólió oldal: projektek, könyv (Necromancer), böngészős ját
 Helyben a levelek nem mennek ki: a `wrangler dev` konzolján látszanak (az ellenőrző kóddal együtt), a tartalmuk pedig a `.wrangler/tmp/email` mappába kerül.
 
 Az online rész (ranglista, fiók, adatvédelmi oldal, megosztás a játékban) kapcsolóval működik: a `PUBLIC_ONLINE=1`
-build-változó nélkül ezek az oldalak el sem készülnek, a Workerben pedig az API ki van kapcsolva, amíg az
-`API_ENABLED` változó nincs beállítva. Élesítéskor kell egy `.env.production` (nem kerül a gitbe):
+build-változó nélkül ezek az oldalak el sem készülnek, a Workerben pedig az API-t az `API_ENABLED` változó
+(`wrangler.jsonc`) kapcsolja: ha nem `"1"`, minden API-kérés 404. Az éles buildhez kell egy `.env.production`
+(nem kerül a gitbe):
 ```
 PUBLIC_ONLINE=1
 PUBLIC_TURNSTILE_SITE_KEY=<a Turnstile widget site key-e>

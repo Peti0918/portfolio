@@ -15,7 +15,7 @@
     {
       "binding": "DB",
       "database_name": "fth",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "8ca435db-f8f2-43b8-abc8-7828b7165d88",
       "migrations_dir": "migrations"
     }
   ],
@@ -24,6 +24,7 @@
   // `npx wrangler email sending enable horvathpeter.dev` (SPF + DKIM rekordokat ad hozzá).
   "send_email": [{ "name": "EMAIL" }],
   "vars": {
+    "API_ENABLED": "1",
     "MAIL_FROM": "noreply@horvathpeter.dev",
     // A napi levélkeret (a csomag havi 3000 levelet tartalmaz, ez ~100/nap)
     "EMAIL_DAILY_LIMIT": "90"

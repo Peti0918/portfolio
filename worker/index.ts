@@ -1,7 +1,7 @@
 // A Worker: csak az /api/* kéréseket kapja meg (wrangler.jsonc: run_worker_first), az oldal
 // többi része statikus fájl marad. Itt nincs keretrendszer: egy fetch függvény és egy kis útválasztó.
 //
-// Élesben az API ki van kapcsolva, amíg el nem készül (API_ENABLED nincs beállítva → minden 404).
+// Vészkapcsoló: ha az API_ENABLED (wrangler.jsonc vars) nem "1", minden API-kérés 404 (az oldal működik tovább).
 // Helyben a .dev.vars kapcsolja be.
 
 import { runFlags, runStats } from '../src/game/heuristics';
