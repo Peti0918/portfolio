@@ -59,18 +59,32 @@ export function setupAccount(root: HTMLElement) {
     void refresh();
   });
 
-  /** Egy fiókművelet űrlapja: elküldi, kiírja az eredményt, siker után kiüríti. */
+  /**
+   * Egy fiókművelet űrlapja: elküldi, és az eredményt közvetlenül a gomb alá írja (az oldal alján lévő
+   * közös üzenetet egy hosszú oldalon könnyű nem észrevenni). Siker után kiüríti az űrlapot.
+   */
   function form(name: string, run: (d: FormData) => Promise<string>) {
     const f = root.querySelector<HTMLFormElement>(`[data-form="${name}"]`)!;
+    const out = document.createElement('p');
+    out.className = 'form-msg';
+    out.setAttribute('role', 'alert');
+    out.hidden = true;
+    f.append(out);
+    const tell = (text: string, ok: boolean) => {
+      out.textContent = text;
+      out.classList.toggle('ok', ok);
+      out.hidden = !text;
+    };
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
       const button = f.querySelector<HTMLButtonElement>('button[type="submit"]')!;
       button.disabled = true;
+      tell('', true);
       try {
-        say(await run(new FormData(f)), true);
+        tell(await run(new FormData(f)), true);
         f.reset();
       } catch (err) {
-        say(errorText(err));
+        tell(errorText(err), false);
       } finally {
         button.disabled = false;
       }
@@ -93,8 +107,10 @@ export function setupAccount(root: HTMLElement) {
   form('delete', async (d) => {
     if (!confirm('Biztosan törlöd a fiókodat? Ez nem vonható vissza.')) return '';
     await api('POST', '/api/me/delete', { password: text(d, 'password') });
+    // A fiókrész eltűnik (benne ez az űrlap is), ezért ezt a közös üzenetsávba írjuk
+    say('A fiókodat és minden adatodat töröltük. Visszaigazoló levelet küldtünk.', true);
     void refresh();
-    return 'A fiókodat és minden adatodat töröltük. Visszaigazoló levelet küldtünk.';
+    return '';
   });
 
   refresh().catch((e) => {

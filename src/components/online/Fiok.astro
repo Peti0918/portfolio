@@ -173,6 +173,18 @@ import AuthForms from '../AuthForms.astro';
   .msg.ok {
     border-color: var(--accent);
   }
+  /* az űrlapok saját üzenete (a szkript hozza létre, ezért :global) */
+  form :global(.form-msg) {
+    margin: 0.75rem 0 0;
+    color: #e0574a;
+    font-weight: 600;
+  }
+  form :global(.form-msg.ok) {
+    color: var(--accent);
+  }
+  form :global(.form-msg[hidden]) {
+    display: none;
+  }
   button[disabled] {
     opacity: 0.6;
     cursor: wait;
