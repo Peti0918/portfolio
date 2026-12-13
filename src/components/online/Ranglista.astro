@@ -6,7 +6,6 @@
   <header>
     <p class="label">Falling to Hell</p>
     <h1>Ranglista</h1>
-    <p class="me" data-me hidden></p>
   </header>
 
   <table data-table hidden>
@@ -38,40 +37,37 @@
     font-family: var(--font-display);
     font-size: clamp(2.2rem, 6vw, 3.2rem);
   }
-  .lead {
-    color: var(--text-muted);
-  }
-  .me {
-    font-weight: 600;
-  }
   table {
     width: 100%;
     border-collapse: collapse;
     font-variant-numeric: tabular-nums;
   }
-  th,
-  td {
+  /* A sorokat a szkript hozza létre, ezért a cellákra :global kell: az Astro a <style> szabályait
+     csak a sablonban szereplő elemekre köti (data-astro-cid attribútummal), a később létrehozottakra nem. */
+  table :global(th),
+  table :global(td) {
     padding: 0.5rem 0.4rem;
     border-bottom: 1px solid var(--border);
     text-align: left;
   }
-  th:nth-child(1),
-  td:nth-child(1),
-  th:nth-child(3),
-  td:nth-child(3) {
+  table :global(:is(th, td):is(:nth-child(1), :nth-child(3))) {
     text-align: right;
     width: 3.5rem;
   }
-  td:nth-child(4) {
+  table :global(td:nth-child(4)) {
     color: var(--text-muted);
     font-size: 0.9rem;
   }
-  /* :global, mert a sorokat a szkript hozza létre */
-  :global(tr.mine) td {
+  /* a bejelentkezett játékos sora */
+  table :global(tr.mine td) {
     font-weight: 700;
     color: var(--accent);
   }
-  .flag,
+  table :global(tr.gap td) {
+    color: var(--text-muted);
+    text-align: center;
+    border-bottom: none;
+  }
   :global(.flag) {
     color: #c0392b;
     margin-left: 0.3rem;
@@ -85,8 +81,7 @@
     margin-top: 2rem;
   }
   @media (max-width: 30rem) {
-    th:nth-child(4),
-    td:nth-child(4) {
+    table :global(:is(th, td):nth-child(4)) {
       display: none; /* mobilon a dátum oszlop nem fér ki */
     }
   }
@@ -106,7 +101,6 @@
   const rows = document.querySelector<HTMLElement>('[data-rows]')!;
   const table = document.querySelector<HTMLElement>('[data-table]')!;
   const status = document.querySelector<HTMLElement>('[data-status]')!;
-  const meEl = document.querySelector<HTMLElement>('[data-me]')!;
   const dateFmt = new Intl.DateTimeFormat('hu-HU', { year: 'numeric', month: 'short', day: 'numeric' });
 
   function cell(tr: HTMLElement, text: string) {
@@ -118,13 +112,9 @@
 
   async function load() {
     const [board, me] = await Promise.all([api<{ entries: Entry[] }>('GET', '/api/leaderboard'), getMe()]);
-    if (me?.best) {
-      meEl.textContent = `A te helyed: ${me.best.rank}. (${me.best.score} szint, ${me.nickname} néven)`;
-      meEl.hidden = false;
-    }
     for (const e of board.entries) {
       const tr = document.createElement('tr');
-      if (me && e.nickname === me.nickname) tr.className = 'mine';
+      if (me && e.nickname === me.nickname) tr.className = 'mine'; // a saját sorát sárgával kiemeljük
       cell(tr, `${e.rank}.`);
       const name = cell(tr, e.nickname);
       if (e.flagged) {
@@ -137,6 +127,19 @@
       cell(tr, String(e.score));
       cell(tr, dateFmt.format(new Date(e.achievedAt)));
       rows.append(tr);
+    }
+    // Ha a játékos nem fér bele a listába (top 100), a végére kerül a saját sora
+    if (me?.best && !board.entries.some((e) => e.nickname === me.nickname)) {
+      const gap = document.createElement('tr');
+      gap.className = 'gap';
+      cell(gap, '…').colSpan = 4;
+      const tr = document.createElement('tr');
+      tr.className = 'mine';
+      cell(tr, `${me.best.rank}.`);
+      cell(tr, me.nickname);
+      cell(tr, String(me.best.score));
+      cell(tr, '');
+      rows.append(gap, tr);
     }
     table.hidden = board.entries.length === 0;
     status.textContent = board.entries.length ? '' : 'Még senki nincs a ranglistán. Legyél te az első!';
