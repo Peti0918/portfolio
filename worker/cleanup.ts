@@ -13,7 +13,7 @@ export async function cleanup(env: Env, now = Date.now()): Promise<Record<string
     ['sessions', env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(now)],
     // a sikertelen belépések számlálója egy nap után nullázódik
     ['login_failures', env.DB.prepare('DELETE FROM login_failures WHERE last_failed_at < ?').bind(now - DAY)],
-    // az elutasított futások felvétele 30 napig marad meg (a "Szerintem ez hiba" bejelentésekhez)
+    // az elutasított futások felvétele 30 napig marad meg (hibakereséshez: ha az ellenőrzés tévesen utasított el)
     ['rejected_replays', env.DB.prepare(`UPDATE runs SET replay = NULL WHERE status = 'rejected' AND replay IS NOT NULL AND created_at < ?`).bind(now - 30 * DAY)],
     // névtelen futás nem kerül ranglistára: a sora csak addig kell, amíg a token él (újraküldés ellen)
     ['anonymous_runs', env.DB.prepare('DELETE FROM runs WHERE user_id IS NULL AND created_at < ?').bind(now - 2 * DAY)],

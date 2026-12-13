@@ -35,9 +35,6 @@ export default {
         case 'POST /api/run/submit':
           await rateLimit(env.RUN_LIMIT, 'submit', clientIp(request));
           return await submitRun(request, env);
-        case 'POST /api/run/report':
-          await rateLimit(env.RUN_LIMIT, 'report', clientIp(request));
-          return await reportRun(request, env);
         case 'GET /api/leaderboard':
           return await leaderboard(request, env, ctx);
 
@@ -191,25 +188,6 @@ async function submitRun(request: Request, env: Env): Promise<Response> {
     // fejlesztés közben a teljes napló és a mérés is látszik
     ...(env.API_DEV === '1' && { log: verdict.log, serverMs, segments: verdict.segments, stats: stats && JSON.parse(stats) }),
   });
-}
-
-/**
- * "Szerintem ez hiba" (D8): a játékos jelezheti, ha szerinte tévesen utasítottuk el a futását.
- * Csak a saját, elutasított futására, és csak egyszer. A felvétel 30 napig megmarad, így újra megnézhető.
- */
-async function reportRun(request: Request, env: Env): Promise<Response> {
-  const session = await getSession(request, env);
-  if (!session) throw new HttpError(401, 'not_logged_in');
-  const { runId } = await readJson(request);
-  if (!Number.isSafeInteger(runId)) throw new HttpError(400, 'bad_run');
-  const done = await env.DB.prepare(
-    `UPDATE runs SET reported_at = ? WHERE id = ? AND user_id = ? AND status = 'rejected' AND reported_at IS NULL`,
-  )
-    .bind(Date.now(), runId, session.userId)
-    .run();
-  if (done.meta.changes === 0) throw new HttpError(404, 'bad_run');
-  console.warn('Hibabejelentés elutasított futásra', runId); // a naplóban látszik, ide kell nézni
-  return json({ ok: true });
 }
 
 /** Csak fejlesztéshez: token nélküli ellenőrzés (a csalólabor és a CPU-mérés használja). */

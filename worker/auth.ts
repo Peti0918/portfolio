@@ -427,10 +427,10 @@ export async function exportData(request: Request, env: Env): Promise<Response> 
   const session = await requireSession(request, env);
   const user = await loadUser(env, session);
   const runs = await env.DB.prepare(
-    'SELECT id, seed, status, score, ticks, reject_reason, flags, reported_at, created_at, replay FROM runs WHERE user_id = ? ORDER BY id',
+    'SELECT id, seed, status, score, ticks, reject_reason, flags, created_at, replay FROM runs WHERE user_id = ? ORDER BY id',
   )
     .bind(user.id)
-    .all<{ id: number; seed: number; status: string; score: number | null; ticks: number | null; reject_reason: string | null; flags: string | null; reported_at: number | null; created_at: number; replay: ArrayBuffer | null }>();
+    .all<{ id: number; seed: number; status: string; score: number | null; ticks: number | null; reject_reason: string | null; flags: string | null; created_at: number; replay: ArrayBuffer | null }>();
   const sessions = await env.DB.prepare('SELECT created_at, expires_at FROM sessions WHERE user_id = ? ORDER BY created_at')
     .bind(user.id)
     .all<{ created_at: number; expires_at: number }>();
@@ -455,7 +455,6 @@ export async function exportData(request: Request, env: Env): Promise<Response> 
       ticks: r.ticks,
       rejectReason: r.reject_reason,
       flags: r.flags ? r.flags.split(',') : [],
-      reportedAt: iso(r.reported_at),
       submittedAt: iso(r.created_at),
       replayBase64Url: r.replay ? toBase64Url(new Uint8Array(r.replay)) : null,
     })),

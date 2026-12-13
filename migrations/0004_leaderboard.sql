@@ -9,6 +9,3 @@ CREATE TABLE best_scores (
   achieved_at INTEGER NOT NULL                -- ms; azonos pontnál az előbb elért áll elöl
 );
 CREATE INDEX best_scores_rank ON best_scores (score DESC, achieved_at ASC);
-
--- "Szerintem ez hiba": a játékos jelezheti, ha szerinte tévesen utasítottuk el a futását (D8)
-ALTER TABLE runs ADD COLUMN reported_at INTEGER;

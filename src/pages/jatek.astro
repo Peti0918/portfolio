@@ -59,9 +59,6 @@ import { ONLINE } from '../lib/features';
               <button class="btn" type="button" data-share-login hidden>
                 Belépés vagy regisztráció
               </button>
-              <button class="btn" type="button" data-share-report hidden>
-                Szerintem ez hiba
-              </button>
             </div>
             <p class="share-result" data-share-result role="status" />
           </div>
@@ -242,11 +239,9 @@ import { ONLINE } from '../lib/features';
   .share {
     max-width: 30rem;
     margin: 0.5rem 0 1rem;
-    padding: 0.9rem 1rem;
-    border: 1px solid rgba(243, 234, 208, 0.25);
-    border-radius: var(--radius);
   }
   .share[hidden],
+  .share .btn[hidden],
   .online-links[hidden] {
     display: none;
   }

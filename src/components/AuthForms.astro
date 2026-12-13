@@ -13,10 +13,9 @@
     <label>Jelszó <input name="password" type="password" autocomplete="current-password" required /></label>
     <div class="ts" data-ts="login" hidden></div>
     <button class="btn btn-primary" type="submit">Belépés</button>
-    <p class="switch">
+    <p class="switch switch-stack">
       <button type="button" class="linkbtn" data-go="register-email">Még nincs fiókom</button>
-      ·
-      <button type="button" class="linkbtn" data-go="reset-email">Elfelejtettem a jelszavam</button>
+      <button type="button" class="linkbtn" data-go="reset-email">Elfelejtett jelszó</button>
     </p>
   </form>
 
@@ -143,6 +142,12 @@
     margin: 0;
     font-size: 0.9rem;
     color: var(--text-muted);
+  }
+  .switch-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.4rem;
   }
   .linkbtn {
     padding: 0;

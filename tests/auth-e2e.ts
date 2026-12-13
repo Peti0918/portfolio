@@ -54,7 +54,7 @@ const lastCode = async (email: string) => {
   return codesFor(email).at(-1)!;
 };
 function sql(q: string): any[] {
-  const out = execSync(`npx wrangler d1 execute fth --local --json --command "${q}"`, { cwd: PORTFOLIO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+  const out = execSync(`npx wrangler d1 execute fth --local --persist-to ${process.env.E2E_STATE} --json --command "${q}"`, { cwd: PORTFOLIO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   return JSON.parse(out)[0].results;
 }
 
@@ -193,15 +193,11 @@ check('második futás: rekord csak akkor, ha jobb', sub2.data.ok && sub2.data.n
 const replays = sql(`SELECT COUNT(*) AS n FROM runs WHERE user_id = (SELECT id FROM users WHERE nickname = '${aliceNick}') AND status = 'accepted' AND replay IS NOT NULL`)[0].n;
 check('adattakarékosság: csak a legjobb futás felvétele marad meg', replays === 1, replays);
 
-// elutasított futás + "Szerintem ez hiba"
+// elutasított futás
 const st3 = await a.post('/api/run/start');
 const wrongSeed = botRun((st3.data.seed + 1) >>> 0, 3600);
 const sub3 = await a.req('POST', '/api/run/submit', encodeRecording(wrongSeed), { 'X-Run-Token': st3.data.token, 'Content-Type': 'application/octet-stream' });
 check('rossz seeddel → elutasítva, van runId', sub3.data.ok === false && Number.isInteger(sub3.data.runId), sub3.data);
-check('"Szerintem ez hiba" → 200', (await a.post('/api/run/report', { runId: sub3.data.runId })).status === 200);
-check('ugyanarra másodszor → 404', (await a.post('/api/run/report', { runId: sub3.data.runId })).status === 404);
-check('elfogadott futásra nem lehet hibát jelezni', (await a.post('/api/run/report', { runId: sub.data.runId })).status === 404);
-check('más futására nem lehet (bejelentkezés nélkül 401)', (await new Client().post('/api/run/report', { runId: sub3.data.runId })).status === 401);
 
 // --- becenév --------------------------------------------------------------------------------
 const bobC = new Client();
@@ -276,7 +272,7 @@ const exp = await a.get('/api/me/export');
 check('export: cím, futás, felvétel', exp.status === 200 && exp.data.account.email === alice && exp.data.runs.length === 3 && exp.data.runs.filter((r: any) => r.replayBase64Url).length === 2, exp.status);
 check('export: letöltésként', (exp.headers.get('content-disposition') ?? '').startsWith('attachment'));
 check('export: nincs benne jelszó-hash', !JSON.stringify(exp.data).includes('argon2'));
-check('export: ranglista-helyezés és a hibajelzés', !!exp.data.leaderboard?.rank && exp.data.runs.some((r: any) => r.reportedAt), exp.data.leaderboard);
+check('export: ranglista-helyezés', !!exp.data.leaderboard?.rank, exp.data.leaderboard);
 
 const uid = sql(`SELECT id FROM users WHERE nickname = '${aliceNick}'`)[0].id;
 check('törlés rossz jelszóval → 403', (await a.post('/api/me/delete', { password: PW })).status === 403);

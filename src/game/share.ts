@@ -66,7 +66,6 @@ export function setupShare(root: HTMLElement) {
   const submitBtn = panel.querySelector<HTMLButtonElement>('[data-share-submit]')!;
   const loginBtn = panel.querySelector<HTMLButtonElement>('[data-share-login]')!;
   const resultEl = panel.querySelector<HTMLElement>('[data-share-result]')!;
-  const reportBtn = panel.querySelector<HTMLButtonElement>('[data-share-report]')!;
   const dialog = root.querySelector<HTMLDialogElement>('dialog[data-auth-dialog]')!;
   root.querySelector<HTMLElement>('[data-online-links]')!.hidden = false;
 
@@ -74,13 +73,10 @@ export function setupShare(root: HTMLElement) {
   void getMe().then((me) => (nickname = me?.nickname ?? null));
 
   let run: FinishedRun | null = null;
-  let rejectedRunId: number | null = null;
 
   function render() {
     if (!run) return;
-    textEl.textContent = nickname
-      ? `Felkerülnél a ranglistára ${nickname} néven ezzel a ${run.score} szinttel?`
-      : `Felkerülnél a ranglistára a ${run.score} szinttel? Ehhez egy fiók kell.`;
+    textEl.textContent = 'Szeretnéd magad látni a ranglétrán?';
     submitBtn.hidden = !nickname;
     loginBtn.hidden = !!nickname;
   }
@@ -112,9 +108,7 @@ export function setupShare(root: HTMLElement) {
 
   function showResult(r: SubmitResult) {
     if (!r.ok) {
-      rejectedRunId = r.runId;
-      reportBtn.hidden = false;
-      resultEl.textContent = `A szerver nem fogadta el a futást: ${r.reason ?? 'ismeretlen ok'}. Ha szerinted ez hiba, jelezd.`;
+      resultEl.textContent = `A szerver nem fogadta el a futást: ${r.reason ?? 'ismeretlen ok'}.`;
       return;
     }
     const place = r.best ? `${r.best.rank}. hely a ranglistán` : '';
@@ -138,27 +132,11 @@ export function setupShare(root: HTMLElement) {
     void submit();
   });
 
-  reportBtn.addEventListener('click', async () => {
-    if (rejectedRunId === null) return;
-    reportBtn.disabled = true;
-    try {
-      await api('POST', '/api/run/report', { runId: rejectedRunId });
-      resultEl.textContent = 'Köszönöm, megnézem. A felvételt 30 napig megőrizzük.';
-      reportBtn.hidden = true;
-    } catch (e) {
-      resultEl.textContent = errorText(e);
-    } finally {
-      reportBtn.disabled = false;
-    }
-  });
-
   return {
     /** Halál után: felajánlja a beküldést (csak szerveres seeddel indult, God mód nélküli futásnál). */
     offer(finished: FinishedRun) {
       run = finished;
-      rejectedRunId = null;
       resultEl.textContent = '';
-      reportBtn.hidden = true;
       panel.hidden = false;
       render();
     },
