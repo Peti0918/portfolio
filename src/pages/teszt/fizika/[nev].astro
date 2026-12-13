@@ -70,7 +70,10 @@ const { nev } = Astro.params;
               Ellenőrzés 200× (lebukási arány)
             </button>
             <button class="btn" type="button" data-verify-full>
-              Teljes ellenőrzés (top 10)
+              Teljes ellenőrzés (ez fut a szerveren)
+            </button>
+            <button class="btn" type="button" data-heuristics>
+              Heurisztikák (bot-gyanú)
             </button>
             <button class="btn" type="button" data-download>
               Felvétel letöltése (.bin)
@@ -146,6 +149,7 @@ const { nev } = Astro.params;
   import { runSelfTest } from '../../../game/selftest';
   import { CHEATS } from '../../../game/cheatlab';
   import { verifyBytes } from '../../../game/verify';
+  import { HEURISTIC_LIMITS, runFlags, runStats } from '../../../game/heuristics';
   import { LAST_RECORDING_KEY, decodeRecording, fromBase64 } from '../../../game/replay';
 
   const $ = <T extends Element>(sel: string) => document.querySelector<T>(sel);
@@ -240,6 +244,30 @@ const { nev } = Astro.params;
       run((bytes, label) => [`Felvétel: ${label}`, '', ...verifyBytes(bytes, { full: true }).log].join('\n')),
     );
 
+    // Helyben nincs token, így a fali időt nem ismerjük: a játékidővel egyenlőnek vesszük (ez a jel itt nem jelez)
+    $('[data-heuristics]')!.addEventListener('click', () =>
+      run((bytes, label) => {
+        const rec = decodeRecording(bytes);
+        const ticks = rec.end ? rec.end[0] : rec.segments.length * 480;
+        const s = runStats(rec, (ticks / 240) * 1000);
+        const flags = runFlags(s);
+        const L = HEURISTIC_LIMITS;
+        return [
+          `Felvétel: ${label}`,
+          '',
+          `Játékidő: ${s.gameSeconds} s`,
+          `Irányváltás másodpercenként: ${s.dirChangesPerSecond}  (küszöb: ${L.maxDirChangesPerSecond}, 10 s-nál hosszabb futásnál)`,
+          `Legtöbb irányváltás egy 2 s-os szeletben: ${s.maxDirChangesPerSegment}  (küszöb: ${L.maxDirChangesPerSegment})`,
+          `Nagyon rövid (≤ ${L.veryShortPressTicks} lépés, ~8 ms) lenyomások: ${s.veryShortPresses}  (küszöb: ${L.maxVeryShortPresses})`,
+          `Húzással (egér, ujj) töltött idő aránya: ${(s.dragShare * 100).toFixed(0)}%`,
+          '',
+          flags.length ? `Gyanújelek: ${flags.join(', ')}` : 'Nincs gyanújel.',
+          '',
+          'A szerver ezt nem utasítja el, csak megjelöli. A fali idő ellenőrzése itt nem fut, mert helyben nincs seed-token.',
+        ].join('\n');
+      }),
+    );
+
     $('[data-verify-many]')!.addEventListener('click', () =>
       run((bytes, label) => {
         const N = 200;
@@ -292,6 +320,7 @@ const { nev } = Astro.params;
         `HTTP ${res.status} (${ms.toFixed(0)} ms körbe${body.serverMs !== undefined ? `, ebből az ellenőrzés a Workerben ${body.serverMs.toFixed(1)} ms` : ''})`,
         '',
         ...(body.log ?? [JSON.stringify(body)]),
+        ...(body.flags ? ['', `Gyanújelek: ${body.flags.length ? body.flags.join(', ') : 'nincs'}`, `Statisztika: ${JSON.stringify(body.stats)}`] : []),
       ];
     }
 

@@ -4,9 +4,13 @@
 // Élesben az API ki van kapcsolva, amíg el nem készül (API_ENABLED nincs beállítva → minden 404).
 // Helyben a .dev.vars kapcsolja be.
 
+import { runFlags, runStats } from '../src/game/heuristics';
+import { decodeRecording } from '../src/game/replay';
 import { verifyBytes } from '../src/game/verify';
 import * as auth from './auth';
+import { cleanup } from './cleanup';
 import { getSession, HttpError, json, originAllowed } from './http';
+import { clientIp, rateLimit } from './limits';
 import { issueToken, readToken } from './token';
 
 const TOKEN_TTL = 24 * 60 * 60 * 1000; // a token 24 óráig érvényes (a halál után még lehessen regisztrálni)
@@ -25,8 +29,10 @@ export default {
         case 'GET /api/health':
           return json({ ok: true });
         case 'POST /api/run/start':
+          await rateLimit(env.RUN_LIMIT, 'start', clientIp(request));
           return await startRun(env);
         case 'POST /api/run/submit':
+          await rateLimit(env.RUN_LIMIT, 'submit', clientIp(request));
           return await submitRun(request, env);
 
         case 'POST /api/auth/register/start':
@@ -61,10 +67,18 @@ export default {
       }
       return json({ error: 'not_found' }, 404);
     } catch (e) {
-      if (e instanceof HttpError) return json({ error: e.code }, e.status);
+      if (e instanceof HttpError) {
+        const retry = typeof e.extra.retryAfter === 'number' ? { 'Retry-After': String(e.extra.retryAfter) } : undefined;
+        return json({ error: e.code, ...e.extra }, e.status, retry);
+      }
       console.error('Váratlan hiba', e); // a naplóba kerül, a kliens nem látja a részleteket
       return json({ error: 'internal' }, 500);
     }
+  },
+
+  /** Napi takarítás (Cron Trigger). Helyben: GET /cdn-cgi/local/scheduled */
+  async scheduled(_controller, env, ctx): Promise<void> {
+    ctx.waitUntil(cleanup(env));
   },
 } satisfies ExportedHandler<Env>;
 
@@ -109,8 +123,17 @@ async function submitRun(request: Request, env: Env): Promise<Response> {
   const verdict = verifyBytes(bytes, { expectedSeed: claims.seed, full: true });
   const serverMs = performance.now() - t0;
 
+  // Heurisztikák (lásd src/game/heuristics.ts): csak megjelölés, nem elutasítás
+  let flags: string[] = [];
+  let stats: string | null = null;
+  if (verdict.ok) {
+    const s = runStats(decodeRecording(bytes), now - claims.issuedAt);
+    flags = runFlags(s);
+    stats = JSON.stringify(s);
+  }
+
   await env.DB.prepare(
-    `UPDATE runs SET status = ?, score = ?, ticks = ?, replay = ?, reject_reason = ? WHERE nonce = ?`,
+    `UPDATE runs SET status = ?, score = ?, ticks = ?, replay = ?, reject_reason = ?, flags = ?, stats = ? WHERE nonce = ?`,
   )
     .bind(
       verdict.ok ? 'accepted' : 'rejected',
@@ -118,6 +141,8 @@ async function submitRun(request: Request, env: Env): Promise<Response> {
       verdict.ticks,
       bytes,
       verdict.reason ?? null,
+      flags.length ? flags.join(',') : null,
+      stats,
       claims.nonce,
     )
     .run();
@@ -126,8 +151,10 @@ async function submitRun(request: Request, env: Env): Promise<Response> {
     ok: verdict.ok,
     score: verdict.score,
     reason: verdict.reason,
+    // A gyanújeleket a játékos is látja (D8: nincs titkos büntetés)
+    flags,
     // fejlesztés közben a teljes napló és a mérés is látszik
-    ...(env.API_DEV === '1' && { log: verdict.log, serverMs, segments: verdict.segments }),
+    ...(env.API_DEV === '1' && { log: verdict.log, serverMs, segments: verdict.segments, stats: stats && JSON.parse(stats) }),
   });
 }
 

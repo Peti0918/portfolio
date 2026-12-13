@@ -27,12 +27,14 @@ Személyes portfólió oldal: projektek, könyv (Necromancer), böngészős ját
    PASSWORD_PEPPER=<hosszú véletlen szöveg>
    EMAIL_KEY=<hosszú véletlen szöveg>
    EMAIL_INDEX_KEY=<hosszú véletlen szöveg>
+   TURNSTILE_SECRET=1x0000000000000000000000000000000AA
    ```
+   (A Turnstile titkos kulcsa itt a Cloudflare tesztkulcsa: mindig elfogadja az `XXXX.DUMMY.TOKEN.XXXX` tokent.)
    Véletlen szöveg: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`
 2. `npm run db:migrate:local`
 3. Két terminálban: `npm run dev:api` és `npm run dev`
 4. Csalólabor: http://localhost:4321/teszt/fizika/csalas
-5. Fiókrendszer-teszt (55 eset: regisztráció, belépés, jelszó, törlés, enumeration): `npm run test:auth`
+5. Fiókrendszer-teszt (66 eset: regisztráció, belépés, jelszó, törlés, enumeration, Turnstile, korlátok, HIBP, Cron): `npm run test:auth`
    (magától indít és állít le egy helyi Workert a 8788-as porton)
 
 Helyben a levelek nem mennek ki: a `wrangler dev` konzolján látszanak (az ellenőrző kóddal együtt), a tartalmuk pedig a `.wrangler/tmp/email` mappába kerül.

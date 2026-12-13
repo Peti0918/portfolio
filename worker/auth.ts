@@ -22,8 +22,11 @@ import {
   toBase64Url,
 } from './crypto';
 import { type Mail, reserveEmail, sendMail } from './email';
+import { isPwnedPassword } from './hibp';
 import { CLEAR_COOKIE, createSession, getSession, HttpError, json, readJson, type Session } from './http';
+import { clientIp, rateLimit } from './limits';
 import { burnPasswordCheck, hashPassword, needsRehash, verifyPassword } from './password';
+import { requireTurnstile } from './turnstile';
 
 const MIN = 60 * 1000;
 const CODE_TTL = { register: 10 * MIN, reset: 15 * MIN } as const;
@@ -31,6 +34,10 @@ const TICKET_TTL = 30 * MIN; // a helyes kód után ennyi idő van a jelszó és
 const MAX_ATTEMPTS = 5;
 const RESEND_AFTER = 1 * MIN; // ugyanarra a címre legfeljebb percenként egy levél
 const NICKNAME_COOLDOWN = 24 * 60 * MIN;
+// Sikertelen belépések címenként: ennyi után kell Turnstile, ennyi után kell várni (1, 2, 4 … 60 perc)
+const CAPTCHA_AFTER = 3;
+const LOCK_AFTER = 10;
+const MAX_LOCK = 60 * MIN;
 
 type Purpose = keyof typeof CODE_TTL;
 
@@ -46,6 +53,11 @@ function requirePassword(value: unknown): string {
   const pw = normalizePassword(value);
   if (!pw) throw new HttpError(400, 'bad_password'); // 10–128 karakter
   return pw;
+}
+
+/** Új jelszónál: ne legyen benne ismert kiszivárgott listában (HIBP, k-anonimitással). */
+async function requireUnpwned(password: string): Promise<void> {
+  if ((await isPwnedPassword(password)) === true) throw new HttpError(400, 'pwned_password');
 }
 
 function requireNickname(value: unknown): { display: string; key: string } {
@@ -126,7 +138,11 @@ function isUniqueError(e: unknown, column: string): boolean {
 
 /** 1. lépés: cím → kód e-mailben. A válasz mindig `{ ok: true }`, akár van már fiók, akár nincs. */
 export async function registerStart(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-  const email = requireEmail(await readJson(request));
+  const ip = clientIp(request);
+  await rateLimit(env.AUTH_LIMIT, 'register', ip);
+  const body = await readJson(request);
+  const email = requireEmail(body);
+  await requireTurnstile(env, body.turnstile, ip, 'register');
   const idx = await emailIndex(env.EMAIL_INDEX_KEY, email);
   const exists = await env.DB.prepare('SELECT 1 FROM users WHERE email_idx = ?').bind(idx).first();
 
@@ -142,6 +158,7 @@ export async function registerStart(request: Request, env: Env, ctx: ExecutionCo
 
 /** 2. lépés: cím + kód → regisztrációs jegy (30 percig érvényes). */
 export async function registerVerify(request: Request, env: Env): Promise<Response> {
+  await rateLimit(env.AUTH_LIMIT, 'code', clientIp(request));
   const body = await readJson(request);
   const idx = await emailIndex(env.EMAIL_INDEX_KEY, requireEmail(body));
   await checkCode(env, idx, 'register', body.code);
@@ -155,6 +172,7 @@ export async function registerVerify(request: Request, env: Env): Promise<Respon
 
 /** 3. lépés: jegy + jelszó + becenév + beleegyezés → fiók, és rögtön be is jelentkezik. */
 export async function registerFinish(request: Request, env: Env): Promise<Response> {
+  await rateLimit(env.AUTH_LIMIT, 'finish', clientIp(request));
   const body = await readJson(request);
   if (body.age16 !== true || body.privacy !== true) throw new HttpError(400, 'consent_required');
   const password = requirePassword(body.password);
@@ -171,6 +189,7 @@ export async function registerFinish(request: Request, env: Env): Promise<Respon
 
   const taken = await env.DB.prepare('SELECT 1 FROM users WHERE nickname_key = ?').bind(nick.key).first();
   if (taken) throw new HttpError(409, 'nickname_taken');
+  await requireUnpwned(password);
 
   const now = Date.now();
   let userId: number;
@@ -194,20 +213,51 @@ export async function registerFinish(request: Request, env: Env): Promise<Respon
 
 // --- belépés, kilépés --------------------------------------------------------------------------
 
+/**
+ * Belépés. Jelszópróbálgatás ellen (T9) három réteg:
+ * 1. IP-címenként percenként legfeljebb 20 próbálkozás (Rate Limiting binding);
+ * 2. címenként 3 hiba után Turnstile kell (egy bot nem tud tömegesen próbálkozni);
+ * 3. címenként 10 hiba után egyre hosszabb várakozás (1, 2, 4 … 60 perc).
+ * A hibaszámláló a vak indexhez tartozik, nem a fiókhoz: nem létező címnél ugyanígy működik,
+ * így ebből sem derül ki, kinek van fiókja. Sikeres belépés nullázza.
+ */
 export async function login(request: Request, env: Env): Promise<Response> {
+  const ip = clientIp(request);
+  await rateLimit(env.AUTH_LIMIT, 'login', ip);
   const body = await readJson(request);
   const email = normalizeEmail(body.email);
   const password = typeof body.password === 'string' ? body.password.normalize('NFC') : '';
   if (!email || password.length === 0 || password.length > 512) throw new HttpError(401, 'invalid_credentials');
+  const idx = await emailIndex(env.EMAIL_INDEX_KEY, email);
+
+  const now = Date.now();
+  const prev = await env.DB.prepare('SELECT failures, last_failed_at FROM login_failures WHERE email_idx = ?')
+    .bind(idx)
+    .first<{ failures: number; last_failed_at: number }>();
+  const failures = prev?.failures ?? 0;
+  if (prev && failures >= LOCK_AFTER) {
+    const wait = Math.min(2 ** (failures - LOCK_AFTER) * MIN, MAX_LOCK);
+    const left = prev.last_failed_at + wait - now;
+    if (left > 0) throw new HttpError(429, 'login_locked', { retryAfter: Math.ceil(left / 1000) });
+  }
+  if (failures >= CAPTCHA_AFTER) await requireTurnstile(env, body.turnstile, ip, 'login');
 
   const user = await env.DB.prepare('SELECT id, nickname, pw_hash FROM users WHERE email_idx = ?')
-    .bind(await emailIndex(env.EMAIL_INDEX_KEY, email))
+    .bind(idx)
     .first<{ id: number; nickname: string; pw_hash: string }>();
-  if (!user) {
-    await burnPasswordCheck(env.PASSWORD_PEPPER, password); // ugyanannyi idő, mint egy valódi ellenőrzés
-    throw new HttpError(401, 'invalid_credentials');
+  const ok = user
+    ? await verifyPassword(env.PASSWORD_PEPPER, user.pw_hash, password)
+    : (await burnPasswordCheck(env.PASSWORD_PEPPER, password), false); // ugyanannyi idő, mint egy valódi ellenőrzés
+  if (!ok || !user) {
+    await env.DB.prepare(
+      `INSERT INTO login_failures (email_idx, failures, last_failed_at) VALUES (?1, 1, ?2)
+       ON CONFLICT (email_idx) DO UPDATE SET failures = failures + 1, last_failed_at = ?2`,
+    )
+      .bind(idx, now)
+      .run();
+    throw new HttpError(401, 'invalid_credentials', { captchaRequired: failures + 1 >= CAPTCHA_AFTER });
   }
-  if (!(await verifyPassword(env.PASSWORD_PEPPER, user.pw_hash, password))) throw new HttpError(401, 'invalid_credentials');
+  if (prev) await env.DB.prepare('DELETE FROM login_failures WHERE email_idx = ?').bind(idx).run();
 
   if (needsRehash(user.pw_hash)) {
     await env.DB.prepare('UPDATE users SET pw_hash = ? WHERE id = ?')
@@ -227,7 +277,11 @@ export async function logout(request: Request, env: Env): Promise<Response> {
 
 /** Kód kérése. Nem létező címre nem küldünk levelet (az spam lenne), de a válasz ugyanaz. */
 export async function resetStart(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-  const email = requireEmail(await readJson(request));
+  const ip = clientIp(request);
+  await rateLimit(env.AUTH_LIMIT, 'reset', ip);
+  const body = await readJson(request);
+  const email = requireEmail(body);
+  await requireTurnstile(env, body.turnstile, ip, 'reset');
   const idx = await emailIndex(env.EMAIL_INDEX_KEY, email);
   const exists = await env.DB.prepare('SELECT 1 FROM users WHERE email_idx = ?').bind(idx).first();
   const code = await issueCode(env, idx, 'reset', null);
@@ -241,11 +295,13 @@ export async function resetStart(request: Request, env: Env, ctx: ExecutionConte
 
 /** Kód + új jelszó. Minden munkamenet kijelentkezik, és egy új indul ezen az eszközön. */
 export async function resetFinish(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  await rateLimit(env.AUTH_LIMIT, 'code', clientIp(request));
   const body = await readJson(request);
   const email = requireEmail(body);
   const password = requirePassword(body.password);
   const idx = await emailIndex(env.EMAIL_INDEX_KEY, email);
   await checkCode(env, idx, 'reset', body.code);
+  await requireUnpwned(password);
 
   const user = await env.DB.prepare('SELECT id, nickname FROM users WHERE email_idx = ?')
     .bind(idx)
@@ -260,6 +316,7 @@ export async function resetFinish(request: Request, env: Env, ctx: ExecutionCont
     ),
     env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
     env.DB.prepare(`DELETE FROM codes WHERE email_idx = ? AND purpose = 'reset'`).bind(idx),
+    env.DB.prepare('DELETE FROM login_failures WHERE email_idx = ?').bind(idx), // a jogos tulajdonos visszakapja a fiókját
   ]);
   await queueMail(env, ctx, email, { kind: 'password-changed' });
   return json({ ok: true, nickname: user.nickname }, 200, { 'Set-Cookie': await createSession(env, user.id) });
@@ -317,12 +374,14 @@ export async function changeNickname(request: Request, env: Env): Promise<Respon
 
 /** A régi jelszó kell hozzá. Ez a munkamenet megmarad, a többi kijelentkezik. */
 export async function changePassword(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  await rateLimit(env.AUTH_LIMIT, 'password', clientIp(request));
   const session = await requireSession(request, env);
   const body = await readJson(request);
   const next = requirePassword(body.newPassword);
   const user = await loadUser(env, session);
   const old = typeof body.oldPassword === 'string' ? body.oldPassword.normalize('NFC') : '';
   if (!(await verifyPassword(env.PASSWORD_PEPPER, user.pw_hash, old))) throw new HttpError(403, 'wrong_password');
+  await requireUnpwned(next);
 
   await env.DB.batch([
     env.DB.prepare('UPDATE users SET pw_hash = ?, pw_changed_at = ? WHERE id = ?').bind(
@@ -338,6 +397,7 @@ export async function changePassword(request: Request, env: Env, ctx: ExecutionC
 
 /** Fióktörlés a jelszó újbóli megadásával. Minden adat törlődik, egyetlen tranzakcióban (batch). */
 export async function deleteAccount(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  await rateLimit(env.AUTH_LIMIT, 'password', clientIp(request));
   const session = await requireSession(request, env);
   const body = await readJson(request);
   const user = await loadUser(env, session);
@@ -350,6 +410,7 @@ export async function deleteAccount(request: Request, env: Env, ctx: ExecutionCo
     env.DB.prepare('DELETE FROM runs WHERE user_id = ?').bind(user.id),
     env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
     env.DB.prepare('DELETE FROM codes WHERE email_idx = ?').bind(idx),
+    env.DB.prepare('DELETE FROM login_failures WHERE email_idx = ?').bind(idx),
     env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
   ]);
   await queueMail(env, ctx, email, { kind: 'account-deleted' });

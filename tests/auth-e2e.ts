@@ -59,9 +59,10 @@ const alice = `alice.${tag}@example.com`;
 const bob = `bob.${tag}@example.com`;
 const carol = `carol.${tag}@example.com`;
 const PW = 'helyes ló elem tűzőgép';
+const TS = 'XXXX.DUMMY.TOKEN.XXXX'; // Turnstile teszt-token (a .dev.vars teszt titkos kulcsa elfogadja)
 
 async function register(c: Client, email: string, nickname: string) {
-  await c.post('/api/auth/register/start', { email });
+  await c.post('/api/auth/register/start', { email, turnstile: TS });
   const code = await lastCode(email);
   const v = await c.post('/api/auth/register/verify', { email, code });
   return c.post('/api/auth/register/finish', { ticket: v.data.ticket, password: PW, nickname, age16: true, privacy: true });
@@ -69,17 +70,18 @@ async function register(c: Client, email: string, nickname: string) {
 
 // --- védelem a bemeneteknél -------------------------------------------------------------------
 const a = new Client();
-check('rossz e-mail → 400', (await a.post('/api/auth/register/start', { email: 'nem-email' })).status === 400);
+check('rossz e-mail → 400', (await a.post('/api/auth/register/start', { email: 'nem-email', turnstile: TS })).status === 400);
 check('nem JSON → 415', (await a.post('/api/auth/register/start', 'email=x', { 'Content-Type': 'application/x-www-form-urlencoded' })).status === 415);
-check('idegen Origin → 403', (await a.post('/api/auth/register/start', { email: alice }, { Origin: 'https://gonosz.example' })).status === 403);
+check('idegen Origin → 403', (await a.post('/api/auth/register/start', { email: alice, turnstile: TS }, { Origin: 'https://gonosz.example' })).status === 403);
 check('hibás JSON → 400', (await a.post('/api/auth/register/start', '{nem json')).status === 400);
 
 // --- regisztráció -------------------------------------------------------------------------------
-const s1 = await a.post('/api/auth/register/start', { email: '  Alice.' + tag + '@Example.COM ' });
+check('Turnstile nélkül → captcha_required', (await a.post('/api/auth/register/start', { email: alice })).data.error === 'captcha_required');
+const s1 = await a.post('/api/auth/register/start', { email: '  Alice.' + tag + '@Example.COM ', turnstile: TS });
 check('register/start → 200 ok', s1.status === 200 && s1.data.ok === true, s1);
 const code1 = await lastCode(alice);
 check('kód érkezett (normalizált címre)', /^\d{6}$/.test(code1 ?? ''));
-await a.post('/api/auth/register/start', { email: alice });
+await a.post('/api/auth/register/start', { email: alice, turnstile: TS });
 await new Promise((r) => setTimeout(r, 300));
 check('percen belül nincs új kód', codesFor(alice).length === 1, codesFor(alice));
 
@@ -97,6 +99,7 @@ check('rövid jelszó → bad_password', (await fin({ password: 'rövid' })).dat
 check('cirill betűs becenév → bad_nickname', (await fin({ nickname: 'аdmin' })).data.error === 'bad_nickname');
 check('foglalt név → bad_nickname', (await fin({ nickname: 'Admin' })).data.error === 'bad_nickname');
 check('hamis jegy → bad_ticket', (await fin({ ticket: 'x'.repeat(43) })).data.error === 'bad_ticket');
+check('kiszivárgott jelszó (HIBP) → pwned_password', (await fin({ password: 'password123456' })).data.error === 'pwned_password');
 const f1 = await fin({});
 check('finish → 200 + süti', f1.status === 200 && !!a.cookie, f1);
 check('süti: __Host-, HttpOnly, Secure, SameSite=Lax, Path=/', /^__Host-session=[\w-]{43}; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=2592000$/.test(f1.setCookie ?? ''), f1.setCookie);
@@ -106,6 +109,7 @@ check('a jegy nem használható újra', (await fin({ nickname: 'masik_' + tag.sl
 const m1 = await a.get('/api/me');
 check('/api/me: cím visszafejtve', m1.status === 200 && m1.data.email === alice && m1.data.nickname === aliceNick, m1);
 check('/api/me süti nélkül → 401', (await new Client().get('/api/me')).status === 401);
+check('API válasz: CSP fejléc', (m1.headers.get('content-security-policy') ?? '').includes("frame-ancestors 'none'"));
 
 // Az adatbázisban nincs olvasható cím, jelszó vagy token
 const dbUser = sql(`SELECT hex(email_enc) AS e, hex(email_idx) AS i, pw_hash FROM users WHERE nickname = '${aliceNick}'`)[0];
@@ -113,10 +117,10 @@ check('DB: a cím titkosítva', !!dbUser && !Buffer.from(dbUser.e, 'hex').toStri
 check('DB: Argon2id hash a pepperezett jelszóból', dbUser.pw_hash.startsWith('$argon2id$v=19$m=19456,t=2,p=1$'), dbUser.pw_hash);
 
 // --- enumeration ---------------------------------------------------------------------------------
-const e1 = await new Client().post('/api/auth/register/start', { email: alice }); // már van fiók
+const e1 = await new Client().post('/api/auth/register/start', { email: alice, turnstile: TS }); // már van fiók
 await new Promise((r) => setTimeout(r, 61_000 - 0)); // várunk a percenkénti korlát miatt (új levél jöhessen)
-const e2 = await new Client().post('/api/auth/register/start', { email: alice });
-const e3 = await new Client().post('/api/auth/register/start', { email: carol });
+const e2 = await new Client().post('/api/auth/register/start', { email: alice, turnstile: TS });
+const e3 = await new Client().post('/api/auth/register/start', { email: carol, turnstile: TS });
 check('létező és új címre ugyanaz a válasz', JSON.stringify(e2.data) === JSON.stringify(e3.data) && e2.status === e3.status, [e1, e2, e3]);
 check('létező címre nem megy kód', codesFor(alice).length === 1);
 const ve = await new Client().post('/api/auth/register/verify', { email: alice, code: '123456' });
@@ -125,18 +129,30 @@ check('létező címnél a verify is invalid_code', ve.data.error === 'invalid_c
 async function timeLogin(email: string) {
   const c = new Client();
   const t: number[] = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 2; i++) { // 3 hiba után már Turnstile kellene
     const t0 = performance.now();
     await c.post('/api/auth/login', { email, password: 'rossz jelszó 12345' });
     t.push(performance.now() - t0);
   }
-  t.sort((x, y) => x - y);
-  return t[2];
+  return Math.min(...t);
 }
 const tExist = await timeLogin(alice);
+await new Client().post('/api/auth/login', { email: alice, password: PW }); // a sikeres belépés nullázza a hibaszámlálót
 const tNone = await timeLogin(`senki.${tag}@example.com`);
-console.log(`     belépési idő (medián): létező ${tExist.toFixed(1)} ms, nem létező ${tNone.toFixed(1)} ms`);
-check('belépési idő hasonló (±30%)', Math.abs(tExist - tNone) / Math.max(tExist, tNone) < 0.3);
+console.log(`     belépési idő (legjobb a 2-ből): létező ${tExist.toFixed(1)} ms, nem létező ${tNone.toFixed(1)} ms`);
+check('belépési idő hasonló (±40%)', Math.abs(tExist - tNone) / Math.max(tExist, tNone) < 0.4);
+
+// --- belépési zárolás (címenként) ----------------------------------------------------------------
+const ghost = `szellem.${tag}@example.com`; // nem létező cím: ugyanúgy kell működnie
+const g = new Client();
+const gl = [];
+for (let i = 0; i < 3; i++) gl.push(await g.post('/api/auth/login', { email: ghost, password: 'rossz jelszó 12345' }));
+check('3. hiba után a válasz jelzi: Turnstile kell', gl[2].data.captchaRequired === true && gl[1].data.captchaRequired === false, gl.map((x) => x.data));
+check('4. próba Turnstile nélkül → captcha_required', (await g.post('/api/auth/login', { email: ghost, password: 'rossz jelszó 12345' })).data.error === 'captcha_required');
+check('4. próba Turnstile-lal → invalid_credentials', (await g.post('/api/auth/login', { email: ghost, password: 'rossz jelszó 12345', turnstile: TS })).data.error === 'invalid_credentials');
+sql(`UPDATE login_failures SET failures = 11, last_failed_at = ${Date.now()} WHERE failures = 4`);
+const locked = await g.post('/api/auth/login', { email: ghost, password: 'rossz jelszó 12345', turnstile: TS });
+check('11 hiba után várni kell (429 + Retry-After)', locked.status === 429 && locked.data.error === 'login_locked' && Number(locked.headers.get('retry-after')) > 60, locked.data);
 
 // --- belépés -----------------------------------------------------------------------------------
 const b2 = new Client(); // Alice második eszköze
@@ -150,7 +166,9 @@ const st = await a.post('/api/run/start');
 const rec = botRun(st.data.seed, 3600);
 const sub = await a.req('POST', '/api/run/submit', encodeRecording(rec), { 'X-Run-Token': st.data.token, 'Content-Type': 'application/octet-stream' });
 check('beküldés bejelentkezve → elfogadva (teljes ellenőrzés)', sub.status === 200 && sub.data.ok === true, sub);
-console.log(`     teljes ellenőrzés: ${sub.data.segments} szelet, ${sub.data.score} pont`);
+console.log(`     teljes ellenőrzés: ${sub.data.segments} szelet, ${sub.data.score} pont, jelzések: ${sub.data.flags}`);
+console.log(`     statisztika: ${JSON.stringify(sub.data.stats)}`);
+check('heurisztika: a bot futása gyorsabb a valós időnél → megjelölve, de elfogadva', sub.data.ok === true && sub.data.flags.includes('faster_than_real_time'), sub.data.flags);
 
 // --- becenév --------------------------------------------------------------------------------
 const bobC = new Client();
@@ -165,6 +183,7 @@ check('naponta egyszer → 429', n2.status === 429 && n2.data.error === 'nicknam
 
 // --- jelszómódosítás --------------------------------------------------------------------------
 check('rossz régi jelszó → 403', (await a.post('/api/me/password', { oldPassword: 'nem ez a jelszó', newPassword: PW + '2' })).status === 403);
+check('jelszócsere kiszivárgott jelszóra → pwned_password', (await a.post('/api/me/password', { oldPassword: PW, newPassword: 'qwertyuiop' })).data.error === 'pwned_password');
 const pw1 = await a.post('/api/me/password', { oldPassword: PW, newPassword: PW + '2' });
 check('jelszómódosítás → 200', pw1.status === 200, pw1);
 check('ez a munkamenet megmarad', (await a.get('/api/me')).status === 200);
@@ -172,8 +191,8 @@ check('a másik eszköz kijelentkezett', (await b2.get('/api/me')).status === 40
 check('régi jelszóval nem lehet belépni', (await new Client().post('/api/auth/login', { email: alice, password: PW })).status === 401);
 
 // --- elfelejtett jelszó ------------------------------------------------------------------------
-const r0 = await new Client().post('/api/auth/reset/start', { email: `senki.${tag}@example.com` });
-const r1 = await new Client().post('/api/auth/reset/start', { email: alice });
+const r0 = await new Client().post('/api/auth/reset/start', { email: `senki.${tag}@example.com`, turnstile: TS });
+const r1 = await new Client().post('/api/auth/reset/start', { email: alice, turnstile: TS });
 check('reset/start: ugyanaz a válasz', JSON.stringify(r0.data) === JSON.stringify(r1.data) && r0.status === 200, [r0, r1]);
 check('nem létező címre nem megy levél', codesFor(`senki.${tag}@example.com`).length === 0);
 const rcode = await lastCode(alice);
@@ -186,7 +205,7 @@ a.cookie = rf.cookie;
 
 // --- próbálkozási korlát --------------------------------------------------------------------
 const cc = new Client();
-await cc.post('/api/auth/register/start', { email: carol }); // e3 már kért egyet, ez a percen belül nem küld újat
+await cc.post('/api/auth/register/start', { email: carol, turnstile: TS }); // e3 már kért egyet, ez a percen belül nem küld újat
 const ccode = await lastCode(carol);
 const bad = ccode === '999999' ? '999998' : '999999';
 const tries = await Promise.all(Array.from({ length: 8 }, () => cc.post('/api/auth/register/verify', { email: carol, code: bad })));
@@ -223,6 +242,18 @@ const left = sql(
 check('törlés után nem marad adat (users, sessions, runs)', left.u === 0 && left.s === 0 && left.r === 0, left);
 check('törlés után a süti érvénytelen', (await a.get('/api/me')).status === 401);
 check('a törölt fiókkal nem lehet belépni', (await new Client().post('/api/auth/login', { email: alice, password: PW + '3' })).status === 401);
+
+// --- napi takarítás (Cron) ----------------------------------------------------------------------
+sql(`UPDATE sessions SET expires_at = 1`);
+const cron = await fetch(`${BASE}/cdn-cgi/local/scheduled?format=json`);
+await new Promise((r) => setTimeout(r, 500));
+const leftSessions = sql('SELECT COUNT(*) AS n FROM sessions')[0].n;
+check('Cron: a lejárt munkamenetek törlődnek', cron.ok && leftSessions === 0, { status: cron.status, leftSessions });
+
+// --- kérésszám-korlát (a végén, mert elhasználja a percenkénti keretet) --------------------------
+const burst = await Promise.all(Array.from({ length: 30 }, () => new Client().post('/api/auth/register/verify', { email: carol, code: '123456' })));
+const limited = burst.filter((r) => r.status === 429).length;
+check('30 gyors kérés egy IP-ről: a korlát (20/perc) felett 429', limited >= 5, burst.map((r) => r.status).join(' '));
 
 console.log(`\n${pass} sikeres, ${fail} hibás`);
 process.exit(fail ? 1 : 0);

@@ -9,6 +9,9 @@ export function json(body: unknown, status = 200, headers: Record<string, string
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
+      // Az API válasza soha nem oldal: ha valaki mégis megnyitja, semmit ne töltsön be és ne legyen beágyazható
+      'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
+      'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
       ...headers,
     },
   });
@@ -19,6 +22,8 @@ export class HttpError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
+    /** további mezők a válaszba (pl. captchaRequired, retryAfter) */
+    readonly extra: Record<string, unknown> = {},
   ) {
     super(code);
   }

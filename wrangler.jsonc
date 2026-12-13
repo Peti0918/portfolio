@@ -28,6 +28,17 @@
     // A napi levélkeret (a csomag havi 3000 levelet tartalmaz, ez ~100/nap)
     "EMAIL_DAILY_LIMIT": "90"
   },
+  // Kérésszám-korlátozás IP-címenként (lásd worker/limits.ts). A period csak 10 vagy 60 s lehet.
+  "ratelimits": [
+    // fiókműveletek: regisztráció, belépés, kódok, jelszó (csoportonként külön számláló)
+    { "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
+    // játék indítása és beküldése
+    { "name": "RUN_LIMIT", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } }
+  ],
+  // Napi takarítás 03:17-kor (UTC): lejárt kódok és munkamenetek, régi felvételek (worker/cleanup.ts)
+  "triggers": {
+    "crons": ["17 3 * * *"]
+  },
   // Naplók a dashboardon (itt látszik majd kérésenként a CPU-idő is)
   "observability": {
     "enabled": true
