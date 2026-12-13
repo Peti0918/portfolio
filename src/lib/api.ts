@@ -49,6 +49,7 @@ const MESSAGES: Record<string, string> = {
   already_registered: 'Ehhez a címhez már tartozik fiók. Lépj be.',
   invalid_credentials: 'Hibás e-mail cím vagy jelszó.',
   wrong_password: 'Hibás jelszó.',
+  same_password: 'Az új jelszó megegyezik a jelenlegivel. Válassz másikat.',
   not_logged_in: 'Ehhez be kell jelentkezned.',
   already_submitted: 'Ezt a futást már beküldted.',
   expired_token: 'Ez a futás 24 óránál régebbi, már nem küldhető be.',

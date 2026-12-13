@@ -393,6 +393,9 @@ export async function changePassword(request: Request, env: Env, ctx: ExecutionC
   const user = await loadUser(env, session);
   const old = typeof body.oldPassword === 'string' ? body.oldPassword.normalize('NFC') : '';
   if (!(await verifyPassword(env.PASSWORD_PEPPER, user.pw_hash, old))) throw new HttpError(403, 'wrong_password');
+  // A régi jelszót csak most, a sikeres ellenőrzés után hasonlítjuk az újhoz: így a "hibás jelszó" az erősebb üzenet.
+  // Korábbi jelszavakat (jelszótörténetet) nem tárolunk: a NIST SP 800-63B sem írja elő, és plusz adat lenne.
+  if (next === old) throw new HttpError(400, 'same_password');
   await requireUnpwned(next);
 
   await env.DB.batch([

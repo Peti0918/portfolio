@@ -224,6 +224,7 @@ check('ranglista: pont szerint csökkenő sorrend', ranks.every((v: number, i: n
 
 // --- jelszómódosítás --------------------------------------------------------------------------
 check('rossz régi jelszó → 403', (await a.post('/api/me/password', { oldPassword: 'nem ez a jelszó', newPassword: PW + '2' })).status === 403);
+check('jelszócsere ugyanarra a jelszóra → same_password', (await a.post('/api/me/password', { oldPassword: PW, newPassword: PW })).data.error === 'same_password');
 check('jelszócsere kiszivárgott jelszóra → pwned_password', (await a.post('/api/me/password', { oldPassword: PW, newPassword: 'qwertyuiop' })).data.error === 'pwned_password');
 const pw1 = await a.post('/api/me/password', { oldPassword: PW, newPassword: PW + '2' });
 check('jelszómódosítás → 200', pw1.status === 200, pw1);

@@ -35,7 +35,7 @@ Személyes portfólió oldal: projektek, könyv (Necromancer), böngészős ját
 3. `npm run dev:api`, utána http://localhost:8787 (a teljes oldal a ranglistával, fiókkal, adatvédelmi oldallal).
    Gyors fejlesztéshez egy második terminálban `npm run dev` is (http://localhost:4321, az `/api` a 8787-re megy).
 4. Csalólabor: http://localhost:4321/teszt/fizika/csalas
-5. Fiókrendszer-teszt (80 eset: regisztráció, belépés, jelszó, törlés, enumeration, Turnstile, korlátok, HIBP, Cron, ranglista, gyorsítótár): `npm run test:auth`
+5. Fiókrendszer-teszt (81 eset: regisztráció, belépés, jelszó, törlés, enumeration, Turnstile, korlátok, HIBP, Cron, ranglista, gyorsítótár): `npm run test:auth`
    (magától indít és állít le egy helyi Workert a 8788-as porton)
 
 Helyben a levelek nem mennek ki: a `wrangler dev` konzolján látszanak (az ellenőrző kóddal együtt), a tartalmuk pedig a `.wrangler/tmp/email` mappába kerül.
