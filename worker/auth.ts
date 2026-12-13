@@ -241,7 +241,24 @@ export async function login(request: Request, env: Env): Promise<Response> {
     const left = prev.last_failed_at + wait - now;
     if (left > 0) throw new HttpError(429, 'login_locked', { retryAfter: Math.ceil(left / 1000) });
   }
-  if (failures >= CAPTCHA_AFTER) await requireTurnstile(env, body.turnstile, ip, 'login');
+  let captchaChecked = false;
+  if (failures >= CAPTCHA_AFTER) {
+    await requireTurnstile(env, body.turnstile, ip, 'login');
+    captchaChecked = true;
+  }
+
+  // A próbálkozást az ellenőrzés ELŐTT, atomi UPDATE-tel számoljuk (mint a kódoknál): így egyszerre
+  // indított sok kéréssel sem lehet a Turnstile-t megkerülni. Sikeres belépés után a sort töröljük.
+  const counted = await env.DB.prepare(
+    `INSERT INTO login_failures (email_idx, failures, last_failed_at) VALUES (?1, 1, ?2)
+     ON CONFLICT (email_idx) DO UPDATE SET failures = failures + 1, last_failed_at = ?2
+     RETURNING failures`,
+  )
+    .bind(idx, now)
+    .first<{ failures: number }>();
+  const attempts = counted!.failures;
+  // Ha közben párhuzamos kérések átlépték a küszöböt, ennek a kérésnek is kell Turnstile
+  if (attempts > CAPTCHA_AFTER && !captchaChecked) await requireTurnstile(env, body.turnstile, ip, 'login');
 
   const user = await env.DB.prepare('SELECT id, nickname, pw_hash FROM users WHERE email_idx = ?')
     .bind(idx)
@@ -249,16 +266,8 @@ export async function login(request: Request, env: Env): Promise<Response> {
   const ok = user
     ? await verifyPassword(env.PASSWORD_PEPPER, user.pw_hash, password)
     : (await burnPasswordCheck(env.PASSWORD_PEPPER, password), false); // ugyanannyi idő, mint egy valódi ellenőrzés
-  if (!ok || !user) {
-    await env.DB.prepare(
-      `INSERT INTO login_failures (email_idx, failures, last_failed_at) VALUES (?1, 1, ?2)
-       ON CONFLICT (email_idx) DO UPDATE SET failures = failures + 1, last_failed_at = ?2`,
-    )
-      .bind(idx, now)
-      .run();
-    throw new HttpError(401, 'invalid_credentials', { captchaRequired: failures + 1 >= CAPTCHA_AFTER });
-  }
-  if (prev) await env.DB.prepare('DELETE FROM login_failures WHERE email_idx = ?').bind(idx).run();
+  if (!ok || !user) throw new HttpError(401, 'invalid_credentials', { captchaRequired: attempts >= CAPTCHA_AFTER });
+  await env.DB.prepare('DELETE FROM login_failures WHERE email_idx = ?').bind(idx).run();
 
   if (needsRehash(user.pw_hash)) {
     await env.DB.prepare('UPDATE users SET pw_hash = ? WHERE id = ?')

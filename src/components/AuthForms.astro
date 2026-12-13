@@ -24,6 +24,10 @@
     <h2>Regisztráció</h2>
     <p class="note">Küldünk egy 6 jegyű kódot, ezzel igazolod, hogy a cím a tiéd.</p>
     <label>E-mail cím <input name="email" type="email" autocomplete="email" required /></label>
+    <p class="note">
+      A regisztrációval kapcsolatos adatkezelésről az{' '}
+      <a href="/adatvedelem" target="_blank" rel="noopener">adatkezelési tájékoztatóban</a> olvashatsz.
+    </p>
     <div class="ts" data-ts="register"></div>
     <button class="btn btn-primary" type="submit">Kód küldése</button>
     <p class="switch"><button type="button" class="linkbtn" data-go="login">Már van fiókom</button></p>
@@ -137,6 +141,9 @@
     color: var(--text-muted);
     font-size: 0.9rem;
     font-weight: 400;
+  }
+  .note a {
+    color: var(--accent);
   }
   .switch {
     margin: 0;

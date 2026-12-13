@@ -6,9 +6,13 @@ import BaseLayout from '../layouts/BaseLayout.astro';
 import Ranglista from '../components/online/Ranglista.astro';
 import Fiok from '../components/online/Fiok.astro';
 import Adatvedelem from '../components/online/Adatvedelem.astro';
-import { ONLINE } from '../lib/features';
+import { ONLINE, TURNSTILE_SITE_KEY } from '../lib/features';
 
 export function getStaticPaths() {
+  // Éles buildben ne mehessen ki az online rész valódi Turnstile-kulcs nélkül (üres vagy a tesztkulcs)
+  if (ONLINE && import.meta.env.MODE === 'production' && (!TURNSTILE_SITE_KEY || TURNSTILE_SITE_KEY.startsWith('1x0000'))) {
+    throw new Error('PUBLIC_ONLINE=1, de nincs valódi PUBLIC_TURNSTILE_SITE_KEY a .env.production-ben');
+  }
   return ONLINE ? [{ params: { online: 'ranglista' } }, { params: { online: 'fiok' } }, { params: { online: 'adatvedelem' } }] : [];
 }
 

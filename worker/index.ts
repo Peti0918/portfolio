@@ -109,8 +109,10 @@ async function submitRun(request: Request, env: Env): Promise<Response> {
   const bytes = new Uint8Array(await request.arrayBuffer());
   if (bytes.length === 0 || bytes.length > MAX_BYTES) return json({ error: 'bad_size' }, 413);
 
-  // Ha be van jelentkezve, a futás a fiókjához kerül (névtelenül is beküldhető, de akkor nem kerül ranglistára)
+  // Beküldeni csak bejelentkezve lehet: így bejelentkezés nélkül senki nem írhat felvételt az adatbázisba,
+  // és nem futtathat drága ellenőrzést. (Fejlesztéskor a csalólabor fiók nélkül is beküldhet.)
   const session = await getSession(request, env);
+  if (!session && env.API_DEV !== '1') return json({ error: 'not_logged_in' }, 401);
 
   // A token elhasználása: ha a nonce már szerepel, ezt a futást már beküldték
   const inserted = await env.DB.prepare(
