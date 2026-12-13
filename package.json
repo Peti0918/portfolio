@@ -5,9 +5,12 @@
   "private": true,
   "scripts": {
     "dev": "astro dev",
+    "dev:api": "astro build && wrangler dev --port 8787",
+    "db:migrate:local": "wrangler d1 migrations apply fth --local",
     "build": "astro build",
     "preview": "astro preview",
-    "deploy": "astro build && wrangler deploy"
+    "deploy": "astro build && wrangler deploy",
+    "types": "wrangler types"
   },
   "dependencies": {
     "@astrojs/rss": "^4.0.20",

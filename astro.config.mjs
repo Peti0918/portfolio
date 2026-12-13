@@ -25,4 +25,10 @@ export default defineConfig({
   build: {
     format: 'file',
   },
+  // Fejlesztés közben az /api kéréseket a helyi Workernek (npm run dev:api, 8787-es port) adjuk tovább
+  vite: {
+    server: {
+      proxy: { '/api': 'http://localhost:8787' },
+    },
+  },
 });

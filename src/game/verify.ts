@@ -33,6 +33,7 @@ export interface Verdict {
   log: string[];
   checked: number[]; // az újraszámolt szeletek sorszámai
   segments: number;
+  ticks: number | null; // a futás hossza lépésekben (ha olvasható volt)
   ms: number;
 }
 
@@ -45,16 +46,25 @@ export const cryptoRandomInt: RandomInt = (n) => {
   return buf[0] % n;
 };
 
-/**
- * full = true: minden szeletet újraszámol (a szerver ezt a top 10-nél teszi meg, a háttérben, darabokban).
- * Alapból szúrópróba: ez minden beküldésnél belefér a kis CPU-keretbe.
- */
-export function verifyBytes(bytes: Uint8Array, random: RandomInt = cryptoRandomInt, full = false): Verdict {
+export interface VerifyOptions {
+  /** A szerver által kiadott seed (a tokenből): a felvételnek ezzel kell játszódnia */
+  expectedSeed?: number;
+  /** Véletlenforrás a szúrópróbához (alapból kriptográfiai) */
+  random?: RandomInt;
+  /** Minden szeletet újraszámol (a top 10-nél; alapból szúrópróba, ami minden beküldésnél belefér a CPU-keretbe) */
+  full?: boolean;
+}
+
+export function verifyBytes(
+  bytes: Uint8Array,
+  { expectedSeed, random = cryptoRandomInt, full = false }: VerifyOptions = {},
+): Verdict {
   const t0 = performance.now();
   const log: string[] = [];
+  let ticks: number | null = null;
   const reject = (reason: string, checked: number[] = [], segments = 0): Verdict => {
     log.push(`✗ ELUTASÍTVA: ${reason}`);
-    return { ok: false, score: 0, reason, log, checked, segments, ms: performance.now() - t0 };
+    return { ok: false, score: 0, reason, log, checked, segments, ticks, ms: performance.now() - t0 };
   };
 
   // ---------- 1. Szerkezet ----------
@@ -65,7 +75,11 @@ export function verifyBytes(bytes: Uint8Array, random: RandomInt = cryptoRandomI
     return reject(`a felvétel nem olvasható (${(e as Error).message})`);
   }
   const n = rec.segments.length;
+  ticks = rec.end?.[0] ?? null;
   log.push(`✓ olvasható: seed ${rec.seed}, ${n} szelet, ${bytes.length} bájt`);
+  if (expectedSeed !== undefined && rec.seed !== expectedSeed >>> 0) {
+    return reject('a felvétel nem azzal a toronnyal (seeddel) játszódik, amit a szerver kiadott', [], n);
+  }
   if (n === 0 || rec.end === null) return reject('üres vagy lezáratlan felvétel', [], n);
 
   const states = [...rec.segments.map((s) => s.start), rec.end];
@@ -148,5 +162,5 @@ export function verifyBytes(bytes: Uint8Array, random: RandomInt = cryptoRandomI
   const score = rec.end[LEVEL];
   const ms = performance.now() - t0;
   log.push(`✓ ELFOGADVA: ${score} pont (${ms.toFixed(1)} ms)`);
-  return { ok: true, score, log, checked, segments: n, ms };
+  return { ok: true, score, log, checked, segments: n, ticks, ms };
 }

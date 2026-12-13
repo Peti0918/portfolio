@@ -2,9 +2,25 @@
   // A Cloudflare Worker neve (a dashboardon így fog megjelenni)
   "name": "portfolio",
   "compatibility_date": "2026-12-01",
-  // Statikus oldal: a Worker csak kiszolgálja a dist/ mappa fájljait
+  // A Worker kódja: csak az /api/* kéréseket kezeli, minden mást a statikus fájlok szolgálnak ki
+  "main": "worker/index.ts",
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "404-page"
+    "not_found_handling": "404-page",
+    // Csak ezeknél fut előbb a Worker; az oldal többi része továbbra is ingyenes, korlátlan statikus kérés
+    "run_worker_first": ["/api/*"]
+  },
+  // Adatbázis (D1, SQLite). Élesítés előtt: `npx wrangler d1 create fth`, és a kapott azonosítót ide kell írni.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "fth",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Naplók a dashboardon (itt látszik majd kérésenként a CPU-idő is)
+  "observability": {
+    "enabled": true
   }
 }

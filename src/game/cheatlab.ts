@@ -15,17 +15,19 @@ export interface Cheat {
   make(seed: number): Uint8Array;
 }
 
-const BOT_SECONDS = 600; // a bot addig játszik, amíg meg nem hal (legfeljebb 10 percig)
+const BOT_SECONDS = 3600; // a bot addig játszik, amíg meg nem hal (legfeljebb 1 óra játékidőig)
 
 const clone = (rec: Recording): Recording => structuredClone(rec);
 const lastState = (rec: Recording) => rec.end!;
 
-/** A bot játéka; ha 10 perc alatt sem halt meg, a következő seeddel próbálkozunk (csak halállal végződő futás érvényes). */
+/**
+ * A bot játéka PONTOSAN ezzel a seeddel (a szerverre beküldéskor ennek egyeznie kell a tokenével).
+ * Csak halállal végződő futás érvényes; a bot elég ügyetlen ahhoz, hogy előbb-utóbb meghaljon.
+ */
 function honest(seed: number, beforeFrame?: (g: Game, t: number) => void): Recording {
-  for (let s = seed; ; s++) {
-    const rec = botRun(s, BOT_SECONDS, beforeFrame);
-    if (rec.end && rec.end[8] === 0) return rec;
-  }
+  const rec = botRun(seed, BOT_SECONDS, beforeFrame);
+  if (!rec.end || rec.end[8] !== 0) throw new Error(`A bot 1 óra alatt sem halt meg (seed ${seed}), próbálj másik seedet.`);
+  return rec;
 }
 
 export const CHEATS: Cheat[] = [
