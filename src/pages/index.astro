@@ -39,8 +39,8 @@ const latest = chapters.at(-1); // a legutóbb megjelent fejezet
   <!-- ========== BEMUTATKOZÁS ========== -->
   <section class="container hero">
     <div class="hero-text">
-      <p class="status"><span class="dot" aria-hidden="true"></span> Gyakornoki helyet keresek · félév közben, részmunkaidőben</p>
       <h1>{SITE.name}</h1>
+      <p class="lead">Gyakornoki helyet keresek félév közben, részmunkaidőben.</p>
       <p class="lead">
         Mérnökinformatikus hallgató vagyok a BME-n. Szoftverfejlesztéssel foglalkozom, a böngészőtől a szerverig.
       </p>
@@ -58,7 +58,6 @@ const latest = chapters.at(-1); // a legutóbb megjelent fejezet
 
     <!-- Két kép: a CSS dönti el, melyik látszik (világos / sötét téma) -->
     <div class="hero-photo">
-      <div class="halo" aria-hidden="true"></div>
       <Image src={portraitLight} alt={`${SITE.name} portréja`} class="photo photo-light" widths={[416, 832]} sizes="(max-width: 760px) 16rem, 24rem" loading="eager" />
       <Image src={portraitDark} alt={`${SITE.name} portréja`} class="photo photo-dark" widths={[416, 832]} sizes="(max-width: 760px) 16rem, 24rem" loading="eager" />
     </div>
@@ -196,36 +195,8 @@ const latest = chapters.at(-1); // a legutóbb megjelent fejezet
     align-items: center;
     padding-block: 4rem 3rem;
   }
-  .status {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.55rem;
-    margin: 0;
-    padding: 0.3rem 0.8rem;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    font-family: var(--font-mono);
-    font-size: 0.8rem;
-    color: var(--text-muted);
-  }
-  .dot {
-    width: 0.55rem;
-    height: 0.55rem;
-    border-radius: 50%;
-    background: #3fb950;
-    box-shadow: 0 0 0 0 rgba(63, 185, 80, 0.6);
-    animation: pulse 2.4s infinite;
-  }
-  @keyframes pulse {
-    70% {
-      box-shadow: 0 0 0 0.5rem rgba(63, 185, 80, 0);
-    }
-    100% {
-      box-shadow: 0 0 0 0 rgba(63, 185, 80, 0);
-    }
-  }
   h1 {
-    margin: 1rem 0 0.75rem;
+    margin: 0 0 0.75rem;
     font-family: var(--font-display);
     font-weight: 900;
     font-size: clamp(2.8rem, 8vw, 4.8rem);
@@ -248,14 +219,6 @@ const latest = chapters.at(-1); // a legutóbb megjelent fejezet
     position: relative;
     display: grid;
     place-items: center;
-  }
-  /* sárga fény a portré mögött */
-  .halo {
-    position: absolute;
-    inset: 10% 8%;
-    border-radius: 50%;
-    background: radial-gradient(circle, color-mix(in srgb, var(--accent) 45%, transparent), transparent 70%);
-    filter: blur(30px);
   }
   .hero-photo :global(.photo) {
     position: relative;
@@ -431,9 +394,4 @@ const latest = chapters.at(-1); // a legutóbb megjelent fejezet
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .dot {
-      animation: none;
-    }
-  }
 </style>
