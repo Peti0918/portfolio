@@ -3,7 +3,7 @@
 //   bal: >_ név      közép: menü + CV      jobb: ☀/☾ (mobilon + ☰)
 // Mobilon a menü a ☰ gomb mögé kerül.
 import ThemeToggle from './ThemeToggle.astro';
-import { NAV, SITE } from '../consts';
+import { CV, NAV, SITE } from '../consts';
 
 // Az aktuális oldal címe, hogy a menüben kiemeljük, hol vagyunk
 const path = Astro.url.pathname.replace(/\/$/, '');
@@ -27,7 +27,7 @@ const isActive = (href: string) => path === href || path.startsWith(href + '/');
           </a>
         ))
       }
-      <a href="/cv.pdf" class="nav-link link-underline" download>CV ⬇</a>
+      <a href={CV} class="nav-link link-underline" download>CV ⬇</a>
     </nav>
 
     <!-- JOBB -->

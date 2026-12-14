@@ -15,6 +15,9 @@ export const LINKS = {
   email: 'mailto:horv.peti14@gmail.com',
 };
 
+// Az önéletrajz (public/ mappa). A régi /cv.pdf cím a public/_redirects-ben ide irányít át.
+export const CV = '/Horvath_Peter_HU_CV.pdf';
+
 // A könyv adatai
 export const BOOK = {
   title: 'Necromancer',

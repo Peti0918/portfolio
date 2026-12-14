@@ -3,7 +3,7 @@
 // Szakaszok, amelyekben a kép és a szöveg váltakozva bal/jobb oldalon áll.
 import { Image } from 'astro:assets';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { LINKS } from '../consts';
+import { CV, LINKS } from '../consts';
 
 import portraitLight from '../assets/img/vilagos.png';
 import portraitDark from '../assets/img/sotet.png';
@@ -81,7 +81,7 @@ const imgProps = { widths: [360, 720], sizes: '(max-width: 760px) 14rem, 22rem' 
       <h2>Dolgozzunk együtt!</h2>
       <p>Gyakornoki helyet keresek full-stack vagy szoftverfejlesztő területen.</p>
       <div class="buttons">
-        <a class="btn btn-primary" href="/cv.pdf" download>CV letöltése</a>
+        <a class="btn btn-primary" href={CV} download>CV letöltése</a>
         <a class="btn" href={LINKS.email}>Írj nekem</a>
       </div>
     </section>

@@ -5,7 +5,7 @@
 import { Image } from 'astro:assets';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import ProjectCard from '../components/ProjectCard.astro';
-import { BOOK, LINKS, SITE } from '../consts';
+import { BOOK, CV, LINKS, SITE } from '../consts';
 import { getChapters } from '../lib/konyv';
 import { getProjects } from '../lib/projektek';
 import { ONLINE } from '../lib/features';
@@ -51,7 +51,7 @@ const latest = chapters.at(-1); // a legutóbb megjelent fejezet
 
       <div class="buttons">
         <a class="btn btn-primary" href="/projektek">Projektjeim →</a>
-        <a class="btn" href="/cv.pdf" download>CV letöltése</a>
+        <a class="btn" href={CV} download>CV letöltése</a>
         <a class="btn btn-ghost" href={LINKS.email}>E-mail</a>
       </div>
     </div>
