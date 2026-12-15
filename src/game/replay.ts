@@ -1,4 +1,4 @@
-// Felvétel és visszajátszás: ebből tudja majd a szerver ellenőrizni egy futás pontszámát.
+// Felvétel és visszajátszás: ebből ellenőrzi a szerver egy futás pontszámát.
 //
 // A felvétel szeletekből áll. Minden szelet SEGMENT_TICKS lépés, és két dolgot tartalmaz:
 //   - a játék teljes állapotát a szelet elején (ellenőrzőpont, Game.snapshot)
@@ -98,7 +98,7 @@ export function snapshotsEqual(a: Float64Array, b: Float64Array): boolean {
 }
 
 // ---------- Bináris kódolás ----------
-// A felvételt bájtokká alakítjuk, hogy kicsi legyen (ezt küldi majd a kliens a szervernek).
+// A felvételt bájtokká alakítjuk, hogy kicsi legyen (ezt küldi a kliens a szervernek).
 //   fejléc:  verzió (1 B), seed (4 B), szeletek száma (varint), van-e vége (1 B)
 //   szelet:  állapot (9 × 8 B), bemenetváltások száma (varint),
 //            váltásonként: lépés-különbség (varint), irány (1 B), húzás (zigzag varint)

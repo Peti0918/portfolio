@@ -1,4 +1,4 @@
-// A beküldött felvétel ellenőrzése: ezt futtatja majd a szerver (Worker) a `run/submit`-nál.
+// A beküldött felvétel ellenőrzése: ezt futtatja a szerver (Worker) a `run/submit`-nál.
 // Itt nincs hálózat és adatbázis, csak tiszta logika, ezért böngészőben és Node-ban is kipróbálható.
 //
 // Három réteg, a legolcsóbbtól a legdrágábbig:
@@ -8,6 +8,7 @@
 //   3. Szúrópróba: a kiválasztott szeleteket a játék saját kódjával újraszámoljuk, és bitre
 //      egyeznie kell. A választás a TELJES beküldés megérkezése UTÁN, kriptográfiai véletlennel
 //      történik, így a csaló nem tudhatja előre, melyik szeletet nézzük meg.
+//      A szerver jelenleg `full: true`-val hívja: MINDEN szeletet újraszámol, mert ez is olcsó.
 
 import { BALL_RADIUS, BOUNCE_HEIGHT, LEVEL_SPACING, PLATFORM_HEIGHT, ROT_MAX_SPEED } from './config';
 import { DRAG_QUANTUM, GRAVITY, Game, LevelSource, TICK, platformTop } from './game';

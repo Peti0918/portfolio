@@ -1,4 +1,4 @@
-// A játék online része: seed-token a szervertől, és a halál után a "Megosztod az eredményed?" panel.
+// A játék online része: seed-token a szervertől, és a halál utáni panel (automatikus beküldés vagy belépés).
 //
 // Folyamat:
 //   1. Már a játék előtt kérünk egy seed-tokent (POST /api/run/start), hogy indításkor ne kelljen várni.

@@ -1,6 +1,6 @@
 // Determinisztikus véletlenszám-generátor (mulberry32).
 // Ugyanabból a seedből mindig ugyanaz a számsor jön ki, így ugyanaz a torony.
-// Ez kell majd később a napi kihíváshoz és a ranglista ellenőrzéséhez is.
+// Erre épül a ranglista ellenőrzése: a szerver ugyanabból a seedből ugyanazt a tornyot kapja.
 
 export type Rng = () => number; // 0 <= x < 1
 
