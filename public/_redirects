@@ -1,2 +1,8 @@
 # Régi cím: a korábban megosztott linkek se törjenek el
 /cv.pdf /Horvath_Peter_HU_CV.pdf 301
+
+# A játék saját aldomainre költözött (jatek.horvathpeter.dev)
+/jatek https://jatek.horvathpeter.dev/ 301
+/ranglista https://jatek.horvathpeter.dev/ranglista 301
+/fiok https://jatek.horvathpeter.dev/fiok 301
+/adatvedelem https://jatek.horvathpeter.dev/adatvedelem 301

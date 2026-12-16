@@ -5,10 +5,9 @@
 import { Image } from 'astro:assets';
 import BaseLayout from '../layouts/BaseLayout.astro';
 import ProjectCard from '../components/ProjectCard.astro';
-import { BOOK, CV, LINKS, SITE } from '../consts';
+import { BOOK, CV, GAME, LINKS, SITE } from '../consts';
 import { getChapters } from '../lib/konyv';
 import { getProjects } from '../lib/projektek';
-import { ONLINE } from '../lib/features';
 
 // A képeket importáljuk: így az Astro a buildnél optimalizálja őket (kisebb méret, WebP), és ellenőrzi, hogy léteznek-e.
 import portraitLight from '../assets/img/vilagos.png';
@@ -79,9 +78,9 @@ const latest = chapters.at(-1); // a legutóbb megjelent fejezet
         <li><strong>Tesztelve:</strong> 81 automatikus végpontteszt a fiókrendszerre és a ranglistára.</li>
       </ul>
       <div class="buttons">
-        <a class="btn btn-primary" href="/jatek">Kipróbálom →</a>
-        {ONLINE && <a class="btn" href="/ranglista">Ranglista</a>}
-        <a class="btn btn-ghost" href={`${LINKS.github}/portfolio`} target="_blank" rel="noopener">Forráskód</a>
+        <a class="btn btn-primary" href={GAME.url}>Kipróbálom →</a>
+        <a class="btn" href={GAME.leaderboard}>Ranglista</a>
+        <a class="btn btn-ghost" href={GAME.github} target="_blank" rel="noopener">Forráskód</a>
       </div>
     </div>
 

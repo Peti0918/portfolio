@@ -1,7 +1,6 @@
 ---
 // Lábléc: elérhetőségek és copyright.
 import { LINKS, SITE } from '../consts';
-import { ONLINE } from '../lib/features';
 
 const year = new Date().getFullYear();
 ---
@@ -12,7 +11,6 @@ const year = new Date().getFullYear();
       <a class="link-underline" href={LINKS.github} target="_blank" rel="noopener">GitHub</a>
       {LINKS.linkedin && <a class="link-underline" href={LINKS.linkedin} target="_blank" rel="noopener">LinkedIn</a>}
       <a class="link-underline" href={LINKS.email}>E-mail</a>
-      {ONLINE && <a class="link-underline" href="/adatvedelem">Adatvédelem</a>}
     </div>
     <p class="copy">© {year} {SITE.name}</p>
   </div>

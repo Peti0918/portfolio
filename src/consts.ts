@@ -15,6 +15,13 @@ export const LINKS = {
   email: 'mailto:horv.peti14@gmail.com',
 };
 
+// A játék (Falling to Hell) külön alkalmazás a saját aldomainjén, saját repóval
+export const GAME = {
+  url: 'https://jatek.horvathpeter.dev',
+  leaderboard: 'https://jatek.horvathpeter.dev/ranglista',
+  github: 'https://github.com/Peti0918/falling-to-hell',
+};
+
 // Az önéletrajz (public/ mappa). A régi /cv.pdf cím a public/_redirects-ben ide irányít át.
 export const CV = '/Horvath_Peter_HU_CV.pdf';
 
@@ -31,6 +38,6 @@ export const BOOK = {
 export const NAV = [
   { href: '/projektek', label: 'Projektek' },
   { href: '/konyv', label: 'Könyv' },
-  { href: '/jatek', label: 'Játék' },
+  { href: 'https://jatek.horvathpeter.dev', label: 'Játék' },
   { href: '/rolam', label: 'Rólam' },
 ];

@@ -2,7 +2,7 @@
 import { defineConfig, fontProviders } from 'astro/config';
 
 export default defineConfig({
-  // Ha megvan a domain, ide kerül (kell az RSS-hez és a megosztási linkekhez)
+  // A saját domain (kell az RSS-hez és a megosztási linkekhez)
   site: 'https://horvathpeter.dev',
   // Az oldalcímek perjel nélkül végződnek: /rolam, nem /rolam/
   trailingSlash: 'never',
@@ -35,15 +35,14 @@ export default defineConfig({
         "img-src 'self' data:",
         "font-src 'self'",
         "connect-src 'self'",
-        // a Turnstile robotellenőrzés egy iframe-ben fut a Cloudflare domainjéről
-        'frame-src https://challenges.cloudflare.com',
+        "frame-src 'none'",
         "object-src 'none'",
         "base-uri 'self'",
         "form-action 'self'",
       ],
-      // a saját szkriptek hash alapján, a Turnstile szkriptje a Cloudflare domainjéről (csak ha kell, lusta betöltéssel)
+      // csak a saját szkriptek, hash alapján
       scriptDirective: {
-        resources: ["'self'", 'https://challenges.cloudflare.com'],
+        resources: ["'self'"],
       },
       styleDirective: {
         resources: [
@@ -52,12 +51,6 @@ export default defineConfig({
           { resource: "'unsafe-inline'", kind: 'attribute' },
         ],
       },
-    },
-  },
-  // Fejlesztés közben az /api kéréseket a helyi Workernek (npm run dev:api, 8787-es port) adjuk tovább
-  vite: {
-    server: {
-      proxy: { '/api': 'http://localhost:8787' },
     },
   },
 });

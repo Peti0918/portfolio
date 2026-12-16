@@ -12,7 +12,7 @@ draft: false
 
 Ez konkrétan az az oldal, amit most nézel. :) A fő célja, hogy támogassa az álláskeresésemet, emellett pedig jó gyakorlás is, mert egy weboldal fejlesztése során rengeteg mindent lehet tanulni.
 
-A szakma számos területét egy projektbe foglalom: felhasználói felület, grafika, hálózat, később pedig adatbázis is (a játék ranglistájához). A különböző területeken szerzett tudás itt ér össze igazán.
+A szakma számos területét egy projektbe foglalom: felhasználói felület, grafika, hálózat. A különböző területeken szerzett tudás itt ér össze igazán. A szerveroldali rész (adatbázis, fiókok, ranglista) a játékhoz tartozik, ezért az külön alkalmazás lett a saját aldomainjén: [jatek.horvathpeter.dev](https://jatek.horvathpeter.dev). Így a portfólió tisztán statikus oldal maradhat.
 
 ## Hogyan épül fel?
 
@@ -61,5 +61,4 @@ Kevés időm miatt a kód jelentős részét az Anthropic Claude Opus 5.5 modell
 
 ## Tervek
 
-- **Böngészős játék:** egy saját fejlesztésű ügyességi játék, később globális ranglistával
 - Angol nyelvű változat

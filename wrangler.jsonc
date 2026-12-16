@@ -2,45 +2,13 @@
   // A Cloudflare Worker neve (a dashboardon így fog megjelenni)
   "name": "portfolio",
   "compatibility_date": "2026-12-01",
-  // A Worker kódja: csak az /api/* kéréseket kezeli, minden mást a statikus fájlok szolgálnak ki
-  "main": "worker/index.ts",
+  // Csak statikus fájlok: nincs szerverkód, adatbázis és süti. A játék és az API külön alkalmazás
+  // (jatek.horvathpeter.dev, github.com/Peti0918/falling-to-hell).
   "assets": {
     "directory": "./dist",
-    "not_found_handling": "404-page",
-    // Csak ezeknél fut előbb a Worker; az oldal többi része továbbra is ingyenes, korlátlan statikus kérés
-    "run_worker_first": ["/api/*"]
+    "not_found_handling": "404-page"
   },
-  // Adatbázis (D1, SQLite). Élesítés előtt: `npx wrangler d1 create fth`, és a kapott azonosítót ide kell írni.
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "fth",
-      "database_id": "8ca435db-f8f2-43b8-abc8-7828b7165d88",
-      "migrations_dir": "migrations"
-    }
-  ],
-  // Levélküldés (Cloudflare Email Service). Helyben (`wrangler dev`) nem küld valódi levelet:
-  // a konzolra írja és fájlba menti. Élesben a feladó domainjét előbb be kell kapcsolni:
-  // `npx wrangler email sending enable horvathpeter.dev` (SPF + DKIM rekordokat ad hozzá).
-  "send_email": [{ "name": "EMAIL" }],
-  "vars": {
-    "API_ENABLED": "1",
-    "MAIL_FROM": "noreply@horvathpeter.dev",
-    // A napi levélkeret (a csomag havi 3000 levelet tartalmaz, ez ~100/nap)
-    "EMAIL_DAILY_LIMIT": "90"
-  },
-  // Kérésszám-korlátozás IP-címenként (lásd worker/limits.ts). A period csak 10 vagy 60 s lehet.
-  "ratelimits": [
-    // fiókműveletek: regisztráció, belépés, kódok, jelszó (csoportonként külön számláló)
-    { "name": "AUTH_LIMIT", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
-    // játék indítása és beküldése
-    { "name": "RUN_LIMIT", "namespace_id": "1002", "simple": { "limit": 30, "period": 60 } }
-  ],
-  // Napi takarítás 03:17-kor (UTC): lejárt kódok és munkamenetek, régi felvételek (worker/cleanup.ts)
-  "triggers": {
-    "crons": ["17 3 * * *"]
-  },
-  // Naplók a dashboardon (itt látszik majd kérésenként a CPU-idő is)
+  // Naplók a dashboardon
   "observability": {
     "enabled": true
   }

@@ -5,22 +5,15 @@
   "private": true,
   "scripts": {
     "dev": "astro dev",
-    "dev:api": "astro build --mode online && wrangler dev --port 8787",
-    "db:migrate:local": "wrangler d1 migrations apply fth --local",
     "build": "astro build",
     "preview": "astro preview",
-    "deploy": "astro build && wrangler deploy",
-    "types": "wrangler types",
-    "test:auth": "esbuild tests/auth-e2e.ts --bundle --platform=node --format=esm --outfile=.wrangler/tmp/auth-e2e.mjs --log-level=warning && node tests/run-e2e.mjs .wrangler/e2e.log 8788 > .wrangler/e2e.log"
+    "deploy": "astro build && wrangler deploy"
   },
   "dependencies": {
     "@astrojs/rss": "^4.0.20",
-    "@phi-ag/argon2": "^0.6.5",
-    "astro": "^7.4.14",
-    "three": "^0.187.0"
+    "astro": "^7.4.14"
   },
   "devDependencies": {
-    "@types/three": "^0.187.0",
     "wrangler": "^4.171.1"
   },
   "engines": {
